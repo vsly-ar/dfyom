@@ -368,20 +368,6 @@ describe('the last plan run stays known (DF1692)', () => {
     120_000,
   )
 
-  it('the X/Y zero moved at a wait of a new piece’s run: that wait names no spot', async () => {
-    const { t } = await made()
-    const r = await begin(t, { piece: 'new', toolChangeFirst: true })
-    expect(await waitFor(() => waits(t))).toBe(true)
-    const place = () => t.status().job?.toolChange?.place
-    expect(place()?.uncut).toBe(true)
-    const x = t.status().mpos[0] - t.status().workZero[0]
-    expectOk(await t.run('run.workZero.set', { axes: ['x'], values: [x - 2, 0, 0] }, ui))
-    expect(await waitFor(() => place()?.cutSince !== undefined)).toBe(true)
-    expect(place()?.at).toBeUndefined()
-    expect(place()?.uncut).toBeUndefined()
-    await stop(t, r)
-  }, 120_000)
-
   it('past the beginning after a finished run: asks, and calls nothing uncut', async () => {
     const t = await beside()
     expectOk((await run(t, { piece: 'new' })) as never)

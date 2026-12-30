@@ -141,6 +141,9 @@ describe('starting past an unfinished operation (DF691)', () => {
     expect(links(again.lines)).toBeGreaterThan(0)
     // every operation done: the next start may be a new piece
     expect(links((await checked(t, { setupId, from: second })).program.lines)).toBe(0)
+    // until it is said to be the same (DF1692)
+    const said = await checked(t, { setupId, from: second, piece: 'same' })
+    expect(links(said.program.lines)).toBeGreaterThan(0)
   })
 
   it('no record: past a facing, the profile starts at the stock top; on its floor, or at a line, refused', async () => {
@@ -153,7 +156,9 @@ describe('starting past an unfinished operation (DF691)', () => {
       t.run('run.job.check', { planId: t.planId, setupId: s.id, ...args }, ui)
     expectOk(await start({ from: ops.at(-1)!.id }))
     const pocket = expectErrCode(await start({ from: ops.at(-2)!.id }), 'plan.check')
-    expect(pocket.message).toContain('start at Facing 1, or mark them as already cut')
+    expect(pocket.message).toContain(
+      'start at Facing 1, or tick “Everything before this start is cut”',
+    )
     const { lines } = (await checked(t, { setupId: s.id })).program
     const line = lines.findIndex((l) => l.includes('(Profile 1)')) + 1
     expect(line).toBeGreaterThan(1)
@@ -202,7 +207,9 @@ describe('a setup whose earlier setup is not proven (DF696)', () => {
     const started = (await drive(t, { setupId })).result
     for (const refused of [checkedOnly, started]) {
       const e = expectErrCode(refused as typeof checkedOnly, 'plan.check')
-      expect(e.message).toContain(`start at Facing 1 in ${whole.name}, or mark it as already cut`)
+      expect(e.message).toContain(
+        `start at Facing 1 in ${whole.name}, or tick “Everything before this start is cut”`,
+      )
       expect(e.issues[0]).toMatchObject({
         rule: 'earlierUnfinished',
         params: { after: `Facing 1 in ${whole.name}` },

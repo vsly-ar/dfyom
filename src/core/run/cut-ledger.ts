@@ -96,5 +96,8 @@ export function withJournal(
   const all = known ? ledger : cutBy(ledger, job)
   return record?.plan === undefined || record.real !== true
     ? all
-    : withRecord(all, cutSince(record, before))
+    : withRecord(
+        all,
+        cutSince(own?.zeroMoved === true ? { ...record, zeroMoved: true } : record, before),
+      )
 }

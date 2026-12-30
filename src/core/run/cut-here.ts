@@ -116,7 +116,8 @@ export const sameAgain = (
   plan: PlanDTO,
   record: OperationRecord | undefined,
   changed: boolean,
-): boolean => record === undefined || (!changed && unchanged(plan, record))
+): boolean =>
+  record === undefined || (!changed && record.zeroMoved !== true && unchanged(plan, record))
 
 /**
  * Names of what the real machine cut otherwise than `plan` has it, as far as its record says at
@@ -136,7 +137,8 @@ export function cutSincePlan(
   if (record === undefined || made === undefined) return () => []
   const moved = zeroMovedSince(record, status.workZero, true, record.zeroAt) !== undefined
   if (made.length === 0 || unchanged(plan, record))
-    return (setupId) => (moved && record.plan?.setupId === setupId ? [] : undefined)
+    return (setupId) =>
+      moved && (record.zeroMoved === true || record.plan?.setupId === setupId) ? [] : undefined
   const names = [
     ...new Set([...(record.since ?? []), ...made.map((c) => c.label ?? UNKNOWN_OPERATION)]),
   ]

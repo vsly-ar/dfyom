@@ -7,6 +7,7 @@ import type { AirPassWait } from './air-pass-file'
 import { z } from 'zod'
 import type { AppResult, AsyncAppResult } from '../../shared/result'
 import type { TimeScale } from './clock'
+import type { Vec3 } from '../toolpath/model'
 import type { RunSummary, SenderProgram } from './grbl/sender'
 import type { BuildInfo } from './grbl/status'
 import type { SerialPortInfo } from './serial'
@@ -420,6 +421,10 @@ export interface LastCutEdges {
 /** What `run.job.start` tells the machine port about a plan run (M5, M7). */
 export interface JobAbout {
   readonly plan: RunPlan
+  /** DF1692: the X/Y zero moved since the run it goes on with: its waits name no coordinates. */
+  readonly zeroMoved?: true
+  /** DF1692: the work zero its piece was cut at; until this run cuts, its own is compared. */
+  readonly cutZero?: Vec3
   /** The first line (1-based) of each plan operation in the program streamed. */
   readonly operations: readonly { readonly planOperationId: string; readonly fromLine: number }[]
   /** DF85: `runPlanHash` of the plan and setup exported, and the setup's operations in order. */
@@ -476,6 +481,9 @@ export interface AirPassAbout {
 /** DF93: what `run.job.start { file }` tells the machine port about a file run. */
 export interface FileJobAbout {
   readonly file: RunFile
+  /** As a plan's (`JobAbout`). */
+  readonly zeroMoved?: true
+  readonly cutZero?: Vec3
   /** DF129 RC5: what the run's lines refer to (the original program of a start at a line). */
   readonly origin?: RunOrigin
   /** As a plan's (`JobAbout.airPass`). */

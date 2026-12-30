@@ -90,7 +90,7 @@ describe('a drilling cycle past an operation that was not cut (DF696)', () => {
         'plan.check',
       )
       expect(e.message).toBe(
-        `Drilling 1 would cut ${deep} mm deep (planned ${planned} mm) where ${name} is not known to be finished: start at ${name}, or mark it as already cut`,
+        `Drilling 1 would cut ${deep} mm deep (planned ${planned} mm) where ${name} is not known to be finished: start at ${name}, or tick “Everything before this start is cut”`,
       )
       expect(e.issues[0]).toMatchObject({ rule: 'earlierUnfinished', params: { after: name } })
       // the same at a line inside the cycle

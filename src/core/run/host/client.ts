@@ -18,9 +18,14 @@ import {
 import { systemTimerHost, type TimerHost, type TimeScale } from '../clock'
 import type { Vec3 } from '../../toolpath/model'
 import { zeroMoved } from '../zero-moved'
-import { noSpot, placeNow } from '../../plan/touch-off'
+import { placeNow } from '../../plan/touch-off'
 import { zeroLevels } from '../air-pass-file'
-import { type RunSummary, type SenderProgram } from '../grbl/sender'
+import {
+  withoutSpot,
+  type RunSummary,
+  type SenderProgram,
+  type ToolChangeInfo,
+} from '../grbl/sender'
 import {
   closedStatus,
   type AirPassAbout,
@@ -302,12 +307,33 @@ interface Host {
 const cleanReset = (d: Readonly<Record<string, unknown>>): boolean =>
   d['expected'] === true && d['positionLost'] === false
 
+/**
+ * A tool change as every reader of the job gets it (DF1692): without coordinates once the X/Y zero
+ * moved, in this run or since the one it goes on with.
+ */
+const waitNow = (job: Job, tc: ToolChangeInfo): ToolChangeInfo =>
+  job.zeroMoved || job.about?.zeroMoved === true ? withoutSpot(tc) : tc
+
+const movedFrom = (then: Vec3 | undefined, now: Vec3): boolean =>
+  then !== undefined && zeroMoved(now, then, ['x', 'y']) !== undefined
+
+/** The job's record with what it knows of its zero; before it cuts nothing is settled. */
+const zeroNoted = (job: Job, record: OperationRecord): OperationRecord =>
+  job.zeroMoved && job.cuts === true && record.zeroMoved !== true
+    ? { ...record, zeroMoved: true }
+    : record
+
 interface Job {
   readonly jobId: string
   readonly listener: JobListener
   readonly startedAt: string
-  /** The work zero it started at (DF1692). */
-  readonly startZero: Vec3
+  /** DF1692: the work zero of the run: the one it starts at, or set before its first cut. */
+  zero: Vec3
+  /**
+   * DF1692: the X/Y zero moved after a cut, in this job or in the piece before it: the record says
+   * so, and no wait names coordinates (`waitNow`). For good once the job cuts, moved back or not.
+   */
+  zeroMoved: boolean
   readonly end: (r: AppResult<RunSummary>) => void
   readonly about: JobAbout | FileJobAbout | undefined
   /** Plan workbench PW7: the setup's pass at a 1-based line of the program (none for files). */
@@ -913,11 +939,9 @@ export class MachineClient implements MachineService {
         : {
             job: {
               ...job,
-              // DF1692: with the X/Y zero moved in the run its coordinates are another spot's
-              ...(job.toolChange?.place !== undefined &&
-              zeroMoved(h.workZero, this.job.startZero, ['x', 'y']) !== undefined
-                ? { toolChange: { ...job.toolChange, place: noSpot(job.toolChange.place, []) } }
-                : {}),
+              ...(job.toolChange === undefined
+                ? {}
+                : { toolChange: waitNow(this.job, job.toolChange) }),
               startedAt: this.job.startedAt,
               ...(job.zeroOther !== undefined && this.sameTool(this.job)
                 ? { zeroOther: { ...job.zeroOther, sameTool: true as const } }
@@ -1945,6 +1969,25 @@ export class MachineClient implements MachineService {
     this.updateRecord(job)
   }
 
+  /** DF1692: whether the X/Y zero moved during the job. */
+  private followXY(h: HostStatus): void {
+    const { job } = this
+    if (job === undefined || h.job?.jobId !== job.jobId) return
+    // a feed move that may have started counts as cut
+    const reached = Math.max(h.job.sent ?? 0, job.done)
+    if (job.cuts !== true && (job.firstCut === undefined || reached < job.firstCut)) {
+      job.zero = h.workZero
+      job.zeroMoved = movedFrom(job.about?.cutZero, h.workZero)
+      return
+    }
+    if (job.zeroMoved || !movedFrom(job.zero, h.workZero)) return
+    job.zeroMoved = true
+    if (job.record === undefined) return
+    this.updateRecord(job)
+    // on disk at once: nothing else tells after a crash
+    if (job.cuts === true && this.opRecord !== undefined) this.keepRecord(this.opRecord)
+  }
+
   /** DF226 RO3: the record from the job's executing line; a status change is journaled at once. */
   private updateRecord(job: Job): void {
     const timeline = job.timeline
@@ -1953,6 +1996,7 @@ export class MachineClient implements MachineService {
     const h = this.hostStatus
     if (h !== undefined && (job.record.workZero === undefined || h.job?.phase === 'streaming'))
       job.record = { ...job.record, workZero: h.workZero }
+    job.record = zeroNoted(job, job.record)
     const record = liveRecord(job.record, this.recordJob(job, timeline), job.executing?.line)
     this.opRecord = record
     // DF1644: a crash before it cuts leaves the record before it
@@ -2083,7 +2127,7 @@ export class MachineClient implements MachineService {
         ? 'user'
         : 'failure'
     const record = this.standing(job) ?? {
-      ...endRecord(job.record, this.recordJob(job, timeline), {
+      ...endRecord(zeroNoted(job, job.record), this.recordJob(job, timeline), {
         outcome,
         by,
         executing: job.executing?.line,
@@ -2837,7 +2881,8 @@ export class MachineClient implements MachineService {
       jobId,
       listener,
       startedAt: new Date(this.now()).toISOString(),
-      startZero: expect.workZero,
+      zero: expect.workZero,
+      zeroMoved: movedFrom(about?.cutZero, expect.workZero),
       end: (r) => {
         this.zeroCutWith(job)
         // DF1692: a lost link hides the last lines sent: they may have cut
@@ -3342,6 +3387,7 @@ export class MachineClient implements MachineService {
         // DF342: a kept host's last word on a lost connection
         if (this.conn === undefined) return
         this.hostStatus = m.status
+        this.followXY(m.status)
         this.followSetter(m.status)
         this.followZero(m.status)
         if (m.status.buffer !== undefined)
@@ -3365,7 +3411,7 @@ export class MachineClient implements MachineService {
           this.job.listener.progress({ done: m.done, total: m.total, label: m.label })
         }
         return
-      case 'phase':
+      case 'phase': {
         if (this.job?.jobId === m.jobId && WAIT_OR_STREAM.includes(m.phase))
           this.job.atToolChange = m.phase === 'toolChange'
         // the wait's own progress came just before it (DF138 F10)
@@ -3374,7 +3420,11 @@ export class MachineClient implements MachineService {
         if (this.job?.jobId === m.jobId) this.job.headTo = m.headChange?.to
         // DF1675: from the start of a wait on another tool or head may be in
         if (m.phase === 'toolChange' || m.phase === 'headChange') this.unconfirmZ()
-        if (this.job?.jobId === m.jobId) this.spindleAtPhase(this.job, m.phase, m.toolChange)
+        const asked =
+          this.job?.jobId === m.jobId && m.toolChange !== undefined
+            ? waitNow(this.job, m.toolChange)
+            : m.toolChange
+        if (this.job?.jobId === m.jobId) this.spindleAtPhase(this.job, m.phase, asked)
         this.checkZConfirmed()
         // DF234 LZ4: the pause that asks for the tool out before the laser: not known any more
         if (
@@ -3386,7 +3436,7 @@ export class MachineClient implements MachineService {
         if (this.job?.jobId === m.jobId)
           this.journal(
             this.recorder(m.jobId)?.phase(m.phase, this.now(), {
-              toolChange: m.toolChange,
+              toolChange: asked,
               message: m.message,
             }) === true,
           )
@@ -3394,11 +3444,12 @@ export class MachineClient implements MachineService {
           this.job.listener.phase({
             phase: m.phase,
             ...(m.heldBy === undefined ? {} : { heldBy: m.heldBy }),
-            ...(m.toolChange === undefined ? {} : { toolChange: m.toolChange }),
+            ...(asked === undefined ? {} : { toolChange: asked }),
             ...(m.headChange === undefined ? {} : { headChange: m.headChange }),
             ...(m.message === undefined ? {} : { message: m.message }),
           })
         return
+      }
       case 'jobEnd': {
         const job = this.job
         if (job?.jobId !== m.jobId) return

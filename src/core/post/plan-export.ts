@@ -781,8 +781,20 @@ async function exportedPlan(
   const finishedOtherwise = (names: readonly string[]): string =>
     changedToolpath(names.filter((n) => changed.has(n))) +
     editedSince(names.filter((n) => edited.has(n)))
+  // DF1692: why an operation does not count as cut, not that it is unfinished when it was finished
+  const otherwise = new Set([...changed, ...edited, ...(opts.earlier?.here?.other ?? [])])
+  const notCounted = (name: string): string =>
+    opts.earlier?.newPiece === true
+      ? 'not cut on the new piece'
+      : otherwise.has(name)
+        ? 'not cut as the plan has it now'
+        : 'not known to be finished'
+  // (in Run the operator can say it is cut, in the words of the tick there)
+  const ticked = opts.earlier !== undefined && opts.earlier.newPiece !== true
   const whereUnfinished = (names: readonly string[]): string =>
-    names.length === 0 ? '' : ` where ${unfinishedAdvice(names)}${finishedOtherwise(names)}`
+    names.length === 0
+      ? ''
+      : ` where ${unfinishedAdvice(names, notCounted, ticked)}${finishedOtherwise(names)}`
   // the same for a client's own words (the pre-flight's "Earlier operation not finished")
   const afterOf = (names: readonly string[]) =>
     names.length === 0 ? {} : { after: names.join(', ') }
@@ -1100,7 +1112,9 @@ async function exportedPlan(
       ...standingSetups([i], earlier),
       ...meets.filter((x) => standing.some((k) => all[k]!.planOperationId === x)),
     ]
-    return after.length === 0 ? [] : [unfinishedFinding(id, label(id), after.map(label))]
+    return after.length === 0
+      ? []
+      : [unfinishedFinding(id, label(id), after.map(label), notCounted)]
   })
   const unfinishedWarnings = overStanding.filter(
     (w, i) => overStanding.findIndex((x) => x.planOperationId === w.planOperationId) === i,
@@ -1434,7 +1448,7 @@ async function exportedPlan(
         const refuse = (i: number, on: string) =>
           fail(
             'plan.check',
-            `${generated[i]!.label} counts on ${on}, which is not known to be finished: start at the operation ${generated[at]!.label} instead of a line${finishedOtherwise([on])}`,
+            `${generated[i]!.label} counts on ${on}, which is ${notCounted(on)}: start at the operation ${generated[at]!.label} instead of a line${finishedOtherwise([on])}`,
             {
               where,
               data: { planId, setupId: setup.id, line },
@@ -1996,10 +2010,25 @@ function exportLaser(
 }
 
 /** DF691: what is not known to be finished (in program order), and what to do about it. */
-function unfinishedAdvice(labels: readonly string[]): string {
+function unfinishedAdvice(
+  labels: readonly string[],
+  why: (name: string) => string,
+  ticked: boolean,
+): string {
   const names = [...new Set(labels)]
-  const one = names.length === 1
-  return `${names.join(', ')} ${one ? 'is' : 'are'} not known to be finished: start at ${names[0]}, or mark ${one ? 'it' : 'them'} as already cut`
+  const orElse = ticked
+    ? 'tick “Everything before this start is cut”'
+    : `mark ${names.length === 1 ? 'it' : 'them'} as already cut`
+  return `${unfinished(names, why)}: start at ${names[0]}, or ${orElse}`
+}
+
+/** "Facing 1 is not known to be finished", the names with the same reason together. */
+function unfinished(names: readonly string[], why: (name: string) => string): string {
+  const by = new Map<string, string[]>()
+  for (const n of names) by.set(why(n), [...(by.get(why(n)) ?? []), n])
+  return [...by]
+    .map(([reason, of]) => `${of.join(', ')} ${of.length === 1 ? 'is' : 'are'} ${reason}`)
+    .join(' and ')
 }
 
 /** DF1121: why what a run finished does not count. */
@@ -2120,12 +2149,17 @@ function textNote(part: PartDTO, ids: readonly string[]): { note?: string } {
 }
 
 /** DF691: the operation starts where an unfinished one was to cut first. */
-function unfinishedFinding(id: string, label: string, after: readonly string[]): PlanWarning {
+function unfinishedFinding(
+  id: string,
+  label: string,
+  after: readonly string[],
+  why: (name: string) => string,
+): PlanWarning {
   const names = after.join(', ')
   return {
     code: 'plan.check',
     severity: 'warning',
-    message: `${label} starts where ${names} is not known to be finished: it may cut more material than planned`,
+    message: `${label} starts where ${unfinished([...new Set(after)], why)}: it may cut more material than planned`,
     planOperationId: id,
     rule: 'earlierUnfinished',
     params: { after: names },

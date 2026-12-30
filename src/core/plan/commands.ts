@@ -3616,6 +3616,8 @@ const ZRefRunSchema = z.object({
       rule: z.enum(['notLevel', 'missing', 'notFlat', 'notYetCut', 'cutAway']),
     })
     .optional(),
+  // DF1692, output only: the last run cut otherwise, or its X/Y zero moved: zRef.at is another place
+  noSpot: z.literal(true).optional(),
   place: z
     .object({
       at: ZRefPoint.optional(),
@@ -4133,6 +4135,7 @@ export const warningList = defineQuery({
             ? {}
             : { onPlane: (cutBefore(r.setupId)?.length ?? 0) > 0 ? {} : { ...r.onPlane } }),
           ...(r.unusable === undefined ? {} : { unusable: { ...r.unusable } }),
+          ...(cutBefore(r.setupId) === undefined ? {} : { noSpot: true as const }),
           ...placeDTO(
             placeBefore(places.get(r.setupId)?.get(r.planOperationId), cutBefore(r.setupId)),
           ),

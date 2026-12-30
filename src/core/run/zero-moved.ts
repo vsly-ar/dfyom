@@ -13,6 +13,8 @@ import type { OperationRecord } from './operation-record'
 export const ZERO_MOVED_MM = 0.01
 
 export const ZeroMovedSchema = z.object({
+  /** DF1692: it moved during the run, wherever it is now (then maybe on no axis). */
+  inRun: z.literal(true).optional(),
   /** How far the axis moved (now − then, mm); absent: not moved. */
   x: z.number().optional(),
   y: z.number().optional(),
@@ -38,7 +40,8 @@ export function zeroMoved(
 /**
  * The X/Y zero moved since the last run cut, for a start that goes on with its piece. `zeroAt`:
  * where the plan has the zero on the setup's stock now: a plan whose zero was put elsewhere and
- * set there leaves the stock where it was. Nothing when the run cut nothing.
+ * set there leaves the stock where it was. Nothing when the run cut nothing. Always when it moved
+ * during the run (`OperationRecord.zeroMoved`): what was cut before that lies elsewhere.
  */
 export function zeroMovedSince(
   record: OperationRecord | undefined,
@@ -46,6 +49,18 @@ export function zeroMovedSince(
   serial: boolean,
   zeroAt: readonly [number, number] = [0, 0],
 ): ZeroMoved | undefined {
+  const run = cutZero(record, serial, zeroAt)
+  if (run === undefined) return undefined
+  const moved = zeroMoved(now, run, ['x', 'y'])
+  return record?.zeroMoved === true ? { ...(moved ?? { run }), inRun: true } : moved
+}
+
+/** The work zero the last run cut at, for the plan as it is now; undefined when it cut nothing. */
+export function cutZero(
+  record: OperationRecord | undefined,
+  serial: boolean,
+  zeroAt: readonly [number, number] = [0, 0],
+): Vec3 | undefined {
   if (record?.workZero === undefined || (record.real === true) !== serial) return undefined
   const cut = record.operations.some((e) =>
     ['done', 'stopped', 'completedStopped'].includes(e.status),
@@ -53,5 +68,5 @@ export function zeroMovedSince(
   if (!cut) return undefined
   const [x, y, z] = record.workZero
   const [ax, ay] = record.zeroAt ?? zeroAt
-  return zeroMoved(now, [x + zeroAt[0] - ax, y + zeroAt[1] - ay, z], ['x', 'y'])
+  return [x + zeroAt[0] - ax, y + zeroAt[1] - ay, z]
 }

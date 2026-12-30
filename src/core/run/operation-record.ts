@@ -127,6 +127,11 @@ export const OperationRecordSchema = z.object({
    */
   workZero: Vec3Schema.exactOptional(),
   zeroAt: z.tuple([z.number(), z.number()]).exactOptional(),
+  /**
+   * DF1692: the X/Y zero moved between two cuts in this piece, also when it was moved back: what is
+   * cut lies not where the plan's coordinates say. Until a new piece.
+   */
+  zeroMoved: z.literal(true).exactOptional(),
   /** DF691: the jobs ran on a real machine (a record of the virtual one proves nothing there). */
   real: z.literal(true).exactOptional(),
   /**
@@ -358,9 +363,15 @@ export function startRecord(
     const ids = s.ids.filter((id) => !recut.has(id))
     return ids.length === 0 ? [] : [{ ...s, ids }]
   })
+  // a file from its beginning may be on another blank; no one is asked
+  const moved =
+    cuts === undefined
+      ? frame.kind === 'lines' && before?.key === key && before.zeroMoved === true
+      : cuts.zeroMoved === true
   return {
     key,
     jobId,
+    ...(moved ? { zeroMoved: true as const } : {}),
     ...(hash === undefined ? {} : { programHash: hash }),
     operations: operations.sort(byIndex),
     ...(cuts?.plan === undefined ? {} : { plan: cuts.plan }),
@@ -438,6 +449,8 @@ export interface StartCuts {
   readonly zeroAt?: readonly [number, number]
   /** DF1692: what cut the piece besides (`OperationRecord.since`). */
   readonly since?: readonly string[]
+  /** DF1692: `OperationRecord.zeroMoved` of the record it goes on with. */
+  readonly zeroMoved?: true
   readonly real: boolean
 }
 

@@ -4161,6 +4161,9 @@ export const runMessages = {
       same: (xyz: string) => `Same as the run · ${xyz} (G54)`,
       sameHint: 'The controller kept the work zero (G54), the same as during the run.',
       differs: 'Work zero differs from the run',
+      movedInRun: 'X/Y zero was moved during the run',
+      movedInRunHint:
+        'It was set to another place while the run was on, even if it was put back since. What was cut before that lies elsewhere than the program has it: check it on the piece.',
       differsHint:
         'The zero was set again after the run cut, by hand or by another cut. The program runs from the zero as it is now, so what is left is cut this far from what was cut before.',
       movedBy: (by: string, unit: string) => `Moved ${by} ${unit}`,

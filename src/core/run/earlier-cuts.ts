@@ -28,7 +28,8 @@ const NONE: ProvenCuts = { proven: new Set(), stands: [] }
 /**
  * What a start of `setupId` may count on. `serial`: on a real machine; `keys`: the plan's
  * `cutKeys` now. The record counts when it is of this setup, or of one before it in the plan. This
- * setup's own record with every operation done proves nothing: the next start may be a new piece.
+ * setup's own record with every operation done proves nothing, as the next start may be a new piece,
+ * until the operator says it is the `samePiece`.
  * `older`: RE7: the keys chamfers had before 0.6.70: one with the same bevel is the same cut.
  * `sameMoves`: DF1121: whether the plan's toolpath is still the one that ran (`sameMovesNow`).
  */
@@ -40,6 +41,7 @@ export function earlierCuts(
   keys: ReadonlyMap<string, string>,
   older: ReadonlyMap<string, OlderKey> = new Map(),
   sameMoves: SameMoves = anyMoves,
+  samePiece = false,
 ): ProvenCuts {
   if (record?.plan === undefined || (record.real === true) !== serial) return NONE
   if (!isRunPlan(plan, record.plan.planId)) return NONE
@@ -47,7 +49,7 @@ export function earlierCuts(
   const ran = place(record.plan.setupId)
   if (ran < 0 || ran > place(setupId)) return NONE
   const own = record.plan.setupId === setupId
-  if (own && record.operations.every((e) => e.status === 'done')) return NONE
+  if (own && !samePiece && record.operations.every((e) => e.status === 'done')) return NONE
   const isOlder = (id: string, key: string | undefined, same: boolean): boolean => {
     const x = older.get(id)
     return x !== undefined && x.same === same && x.key === key

@@ -83,7 +83,8 @@ import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
 import { machiningDTO } from '../plan/passes/roughing'
 import { noWorkOffset } from './work-offset'
-import { ZeroMovedSchema, zeroMovedSince, type ZeroMoved } from './zero-moved'
+import type { Vec3 } from '../toolpath/model'
+import { cutZero, ZeroMovedSchema, zeroMovedSince, type ZeroMoved } from './zero-moved'
 import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
 import { passOperation } from '../plan/passes/sections'
 import { zeroLevelAt, type SenderProgram } from './grbl/sender'
@@ -526,6 +527,8 @@ async function resumeAt(
     readonly toolChange?: ToolChangeAt | undefined
     /** The program is a raised one: the lead-in switches nothing on. */
     readonly airPass?: boolean
+    /** DF1692: the lead-in names no spot. */
+    readonly zeroMoved?: boolean
   },
   where: string,
 ): AsyncAppResult<LineResume> {
@@ -563,6 +566,7 @@ async function resumeAt(
       spindleControl: o.spindleControl,
       until,
       airPass: o.airPass,
+      zeroMoved: o.zeroMoved,
     },
     scan,
   )
@@ -982,17 +986,19 @@ function laserFacts(
   }
 }
 
+/** The work zero the piece was cut at, and how the live one differs (`run.job.check`). */
+interface PieceZero {
+  readonly cutZero?: Vec3
+  readonly zeroMoved?: ZeroMoved
+}
+
 /** DF1234: `zeroMovedFor` of a file resumed at a line (`hash`: of the file as prepared). */
-function fileZeroMoved(
-  m: MachineService,
-  path: string,
-  hash: string | undefined,
-): { zeroMoved?: ZeroMoved } {
+function fileZeroMoved(m: MachineService, path: string, hash: string | undefined): PieceZero {
   const { operationRecord: record, workZero, job } = m.status()
   if (job !== undefined || hash === undefined) return {}
   if (record?.key !== recordKey({ file: { path }, origin: { programHash: hash } })) return {}
-  const moved = zeroMovedSince(record, workZero, m.target === 'serial')
-  return moved === undefined ? {} : { zeroMoved: moved }
+  const serial = m.target === 'serial'
+  return movedOf(cutZero(record, serial), zeroMovedSince(record, workZero, serial))
 }
 
 /** The real-machine rules of `run.job.start` beyond the virtual machine's (run.md § Safety 4). */
@@ -1499,8 +1505,9 @@ async function startCuts(
     zeroAt: readonly [number, number]
     /** DF1692: the start is past the setup's beginning. */
     past: boolean
-    /** DF1692: what cut before, as the record had it (`OperationRecord.since`). */
+    /** DF1692: what cut before, as the record had it (`OperationRecord.since`, `zeroMoved`). */
     since?: readonly string[]
+    zeroMoved?: true
   }
 > {
   // RE4: a chamfer that is not cut is nothing to count on. Waited for: the first check after a
@@ -1520,12 +1527,14 @@ async function startCuts(
   const record = piece === 'new' ? undefined : lastPlanRecord(m, plan)
   const serial = m.target === 'serial'
   const past = pastBeginning(plan, setupId, start)
+  const said = piece === 'same'
   const last = m.cutLedger?.().last
   const zeroAt = zeroOnStock(doc, planId, setupId, services)
+  // (moved during the run: whichever setup it was)
   const moved =
-    record?.plan?.setupId === setupId &&
+    (record?.plan?.setupId === setupId || record?.zeroMoved === true) &&
     zeroMovedSince(record, m.status().workZero, serial, zeroAt) !== undefined
-  const byInputs = earlierCuts(plan, setupId, record, serial, keys, older)
+  const byInputs = earlierCuts(plan, setupId, record, serial, keys, older, undefined, said)
   const comparable = zeroStands(doc, plan, record, services)
   const finished = comparable
     ? finishedCuts(plan, setupId, record, serial)
@@ -1540,7 +1549,7 @@ async function startCuts(
     if (moves.length > 0) recorded.set(id, [...(recorded.get(id) ?? []), ...moves])
   const same = await sameMovesNow(stored, planId, recorded, services, signal)
   return same.map((sameMoves) => {
-    const cuts = earlierCuts(plan, setupId, record, serial, keys, older, sameMoves)
+    const cuts = earlierCuts(plan, setupId, record, serial, keys, older, sameMoves, said)
     const known = new Set([...cuts.proven, ...(cuts.changed ?? [])])
     const edited = editedCuts(doc, planId, finished, sameMoves, known, services.region2d)
     const here =
@@ -1572,6 +1581,7 @@ async function startCuts(
       ...(piece === 'new' ? { newPiece: true as const } : {}),
       past,
       ...(record?.since === undefined ? {} : { since: record.since }),
+      ...(serial && record?.zeroMoved === true ? { zeroMoved: true as const } : {}),
       ...(piece === 'cut' ? { all: true as const } : {}),
       keys: Object.fromEntries(keys),
       zeroAt,
@@ -1652,15 +1662,31 @@ function zeroMovedFor(
     readonly airPass?: unknown
   },
   zeroAt: readonly [number, number],
-): { zeroMoved?: ZeroMoved } {
+): PieceZero {
   const { workZero, job } = m.status()
   const record = lastPlanRecord(m, plan)
   const goesOn = args.from !== undefined || args.fromLine !== undefined || args.piece !== undefined
   if (job !== undefined || args.airPass !== undefined || args.piece === 'new' || !goesOn) return {}
-  if (record?.plan?.setupId !== setupId || !isRunPlan(plan, record.plan.planId)) return {}
-  const moved = zeroMovedSince(record, workZero, m.target === 'serial', zeroAt)
-  return moved === undefined ? {} : { zeroMoved: moved }
+  if (record?.plan === undefined || !isRunPlan(plan, record.plan.planId)) return {}
+  if (record.plan.setupId !== setupId && record.zeroMoved !== true) return {}
+  const serial = m.target === 'serial'
+  // another setup's zero is its own: only that it moved in the run counts
+  return movedOf(
+    record.plan.setupId === setupId ? cutZero(record, serial, zeroAt) : undefined,
+    zeroMovedSince(record, workZero, serial, zeroAt),
+  )
 }
+
+const movedOf = (cut: Vec3 | undefined, moved: ZeroMoved | undefined): PieceZero => ({
+  ...(cut === undefined ? {} : { cutZero: cut }),
+  ...(moved === undefined ? {} : { zeroMoved: moved }),
+})
+
+/** For the start's job: `JobAbout.cutZero` and `zeroMoved`. */
+const zeroOfPiece = (z: PieceZero): Pick<JobAbout, 'cutZero' | 'zeroMoved'> => ({
+  ...(z.cutZero === undefined ? {} : { cutZero: z.cutZero }),
+  ...(z.zeroMoved === undefined ? {} : { zeroMoved: true }),
+})
 
 /** DF1186: what stands proven after a start whose earlier cuts the operator vouches for. */
 function saidCut(
@@ -2068,6 +2094,8 @@ async function checkAndStart(
   )
   if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
   const cuts = known.unwrap()
+  const pieceZero: PieceZero =
+    stored === undefined ? {} : zeroMovedFor(stored, setupId, m, run.at, cuts.zeroAt)
   const programOf = lineProgram(doc, planId, setupId, m, run.at)
   const exported = await programOf(ctx.services, {
     setupId,
@@ -2140,6 +2168,7 @@ async function checkAndStart(
         operationStarts: e.operationLines.map((o) => o.fromLine),
         toolChange: toolChangeOf(m.connectedMachine),
         airPass: e.airPass !== undefined,
+        zeroMoved: pieceZero.zeroMoved !== undefined,
       },
       where,
     )
@@ -2255,6 +2284,7 @@ async function checkAndStart(
   // the host refuses if the G54, the machine copy or the target changed since the check
   const about: JobAbout = {
     plan: run.runPlan,
+    ...zeroOfPiece(pieceZero),
     operations,
     ...(plan === undefined || planHash === undefined
       ? {}
@@ -2270,6 +2300,7 @@ async function checkAndStart(
     cuts: {
       stands,
       ...(since.length === 0 ? {} : { since }),
+      ...(cuts.zeroMoved === undefined ? {} : { zeroMoved: true as const }),
       keys: cuts.keys,
       moves: e.ranMoves(),
       zeroAt: cuts.zeroAt,
@@ -2492,7 +2523,7 @@ export const runJobCheck = defineCommand({
       ),
     // DF1234, output only: docs/modes/run-recovery.md#a-work-zero-moved-since-the-stop-hardening-df1234
     zeroMoved: ZeroMovedSchema.optional().describe(
-      'The X/Y work zero moved by this (mm) since the last run cut this piece; never blocks: say it before starting',
+      'The X/Y work zero moved by this (mm) since the last run cut this piece, or inRun: during it; never blocks: say it before starting',
     ),
     // RV10, output only: what following the map did (docs/modes/run-surface.md#following-the-map)
     surface: z.object({ maxDz: z.number(), range: z.number(), split: z.number() }).optional(),
@@ -2584,7 +2615,10 @@ export const runJobCheck = defineCommand({
             ? undefined
             : fileUncut(f.resume, args.file ?? '', args.piece, f.m),
         ),
-        ...fileZeroMoved(f.m, args.file ?? '', f.resume?.preview.programHash),
+        ...movedOf(
+          undefined,
+          fileZeroMoved(f.m, args.file ?? '', f.resume?.preview.programHash).zeroMoved,
+        ),
         ...(args.program === true
           ? { program: checkedProgram({ lines: f.lines, sections: f.file.sections }) }
           : {}),
@@ -2631,7 +2665,7 @@ export const runJobCheck = defineCommand({
     const proof = await startCuts(doc, planId, setup.id, m, ctx.services, piece, args, signal)
     if (proof.isErr()) return Err(proof.unwrapErr().withContext(where, { planId }))
     const cuts = proof.unwrap()
-    const zeroMoved = zeroMovedFor(plan, setup.id, m, args, cuts.zeroAt)
+    const { zeroMoved } = zeroMovedFor(plan, setup.id, m, args, cuts.zeroAt)
     const { toolInSpindle } = m.status()
     // DF713: the travel the start checks against
     const box = connectedTravelBox(ctx.services)
@@ -2759,7 +2793,7 @@ export const runJobCheck = defineCommand({
         ...program,
         ...surface,
         ...adopted,
-        ...zeroMoved,
+        ...(zeroMoved === undefined ? {} : { zeroMoved }),
         ...laser,
         ...laserPartOf(e, stops),
         ...waitsForTool,
@@ -2780,6 +2814,7 @@ export const runJobCheck = defineCommand({
         operationStarts,
         toolChange: toolChangeOf(m.connectedMachine),
         airPass: e.airPass !== undefined,
+        zeroMoved: zeroMoved !== undefined,
       },
       where,
     )
@@ -2823,7 +2858,7 @@ export const runJobCheck = defineCommand({
       ...program,
       ...surface,
       ...adopted,
-      ...zeroMoved,
+      ...(zeroMoved === undefined ? {} : { zeroMoved }),
       ...laser,
       ...zeroNeeded(line.resumed.program),
       ...airPass,
@@ -2970,6 +3005,7 @@ async function fileChecks(
       spindleControl: m.connectedMachine?.spindle.control ?? 'gcode',
       toolChange: toolChangeOf(m.connectedMachine),
       airPass: air !== undefined,
+      zeroMoved: fileZeroMoved(m, path, await programHash(lines)).zeroMoved !== undefined,
     },
     where,
   )
@@ -3139,6 +3175,7 @@ async function runFileSteps(
   if (reserved.isErr()) return reserved
   const about: FileJobAbout = {
     file: { name: fileNameOf(path), path },
+    ...zeroOfPiece(fileZeroMoved(m, path, resume?.preview.programHash)),
     origin,
     ...(air === undefined
       ? {}

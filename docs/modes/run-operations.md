@@ -64,7 +64,9 @@ Status: **built** (2026-12-30). A practice run on the virtual machine, or a file
 
 - **The rule:** a spot is called uncut only in the run at whose start the user said "New piece", until that run ends in whatever way. Nothing is carried over to the next run: the blank may be another one, or something else cut it.
 - **In every other run** the wait still names the plan's spot, but claims nothing: "must still be uncut" (`TouchOffPlace.ifUncut`).
-- **No spot at all** (`TouchOffPlace.cutSince`, "the stock top: find a spot that is still uncut") when the plan has no record and the user did not say "New piece", and once the X/Y zero is not where the record has it, or was moved during the run: the plan's coordinates would be another place.
+- **No spot at all** (`TouchOffPlace.cutSince`, "the stock top: find a spot that is still uncut") when the plan has no record and the user did not say "New piece", and once the X/Y zero is not where the record has it: the plan's coordinates would be another place.
+- **The X/Y zero set before the run's first cut** (at its first wait, say) is the run's zero, not a moved one. A feed move that may have started counts as a cut. On the same piece it is compared with the zero that piece was cut at (`JobAbout.cutZero`); another one counts as moved.
+- **The X/Y zero moved after a cut,** also when it was moved back: one flag (`zeroMoved`, in the job and in its record), never cleared but by "New piece". For the rest of that run, and for every later start on the piece, no wait has coordinates in any field (`withoutSpot` in `grbl/sender.ts` takes them out, on floors too), a resume's lead-in names none, the next start from the beginning asks for the piece, and the pre-flight says "X/Y zero was moved during the run" (`zeroMoved.inRun`). A file's record keeps the flag for a resume; a file has no piece question, so its run from the beginning starts without it.
 - **A record per plan.** The ledger (`src/core/run/cut-ledger.ts`, `MachineService.cutLedger`) keeps the operation record of the last run of each plan, 20 at most, apart for the real and the virtual machine, and which job cut last. A plan's copy (`plan.duplicate`) reads the record of the plan it was made from. `RunStatus.planRecord` is the newest one while `operationRecord` is another run's.
 - **Since:** whatever cuts adds its name to `since` of every other record. An air pass, a laser test and a run that cut nothing add nothing. When the link was lost before the first cut was confirmed, it counts as cut.
 - **A record is replaced at the first cutting move** of the next run of its plan, never by a start alone.
@@ -83,10 +85,11 @@ Status: **built** (2026-12-30). A practice run on the virtual machine, or a file
 - **Which piece is chosen at first** (DF1223, `likelySamePiece`): the same one after a run the user stopped, and at a setup change right after the setup before it finished on this connection. Neither, so Start waits for the answer: the same setup again past its beginning, a plan that never ran here, a run that an alarm or a crash ended, or anything else that ran since.
 - **Not covered:**
   - Ledger and journal both lost, or the folder read-only: nothing is known, and only the neutral wording says so.
+  - After a crash the flag of a file's run is lost: the journal has no field for it.
   - The program's own lines still name the spot as exported, "if uncut": a resume needs the same lines.
   - The area that ran is not kept, so after a change no spot is offered even where one is left.
   - An operation marked as already cut by hand that no record has: its mark says what is gone, as the plan has it now ([cut-state.md](cut-state.md#hand-marks-keep-no-as-cut-geometry-c4-follow-up)).
-- **Tests:** `commands.cut-since.test.ts`, `src/main/persistence/cut-ledger.test.ts`.
+- **Tests:** `commands.cut-since.test.ts`, `commands.moved-zero.test.ts`, `src/main/persistence/cut-ledger.test.ts`.
 
 ### Operation status
 
@@ -180,7 +183,7 @@ A plan's toolpaths are made for the plan run in its order: where an operation st
 
 **An edit after the stop** keeps what it does not touch. Each finished operation is recorded with the key of its own cut (`cutKeys`, `src/core/plan/cut-keys.ts`: the toolpath's chained hash and the Z reference), and it stays proven while the plan, or a [duplicate](run-machine.md#section-resume-m5) of it, still has the same key. So after "facing done, pocket stopped, pocket feed changed" the run starts again at the pocket. The key covers the whole design and every operation before: a design change, or a change of the facing itself, proves nothing, and the start says where to begin instead.
 
-A setup whose operations are all done proves nothing for another start of the same setup: the next start may be a new piece. A run on the virtual machine proves nothing on a real one, nor the other way round.
+A setup whose operations are all done proves nothing for another start of the same setup, as the next start may be a new piece, until the operator says it is the same one. A run on the virtual machine proves nothing on a real one, nor the other way round.
 
 **By the same toolpath.** An equal key proves the same inputs; that the toolpath made from them is still the one that ran is a check of its own ([below](#the-toolpath-that-ran-hardening-df1121)).
 
@@ -313,7 +316,7 @@ So after a start without the question the record holds cuts of one piece only. A
 **What it shows.** One choice in the pre-flight, above Start, with the same piece chosen at first where that is likely (DF1223, [DF1692](#what-else-ran-df1692)): **Piece: Same as the last run · New piece**, and under it what the record holds ("Facing 1 finished, 15:02"; the record's `endedAt`, with the date when it is not today). "New piece" is one click away and stays chosen while the dialog is open, also at another start point, so the default never takes it back; the next dialog starts with the same piece again. As built: `modes/run/PieceChoice.tsx`, shown on the check's refusal, which the store answers with the choice and checks again (`checkRun`, `newPiece`); a resume is checked from its operation (`from`), as it will start. The setup-change prompt runs the same check once its own gates pass.
 
 - **Same piece:** as before DF694.
-- **New piece:** the record is not used as proof, so the start is exported or refused by the DF691 rules ("start at Facing 1, or mark it as already cut"). Once the job starts it begins a new record that carries nothing over (`JobAbout.newPiece`); until then, and when the machine refuses the start, the old one stays, so a wrong click loses nothing.
+- **New piece:** the record is not used as proof, so the start is exported or refused by the DF691 rules ("Facing 1 is not cut on the new piece: start at Facing 1, or mark it as already cut"). Once the job starts it begins a new record that carries nothing over (`JobAbout.newPiece`); until then, and when the machine refuses the start, the old one stays, so a wrong click loses nothing.
 
   With passes marked as cut in the plan it is refused before anything else, until **Clear marks** ([cut-state.md](cut-state.md#pass-marks-on-a-new-piece-hardening-df1238)).
 

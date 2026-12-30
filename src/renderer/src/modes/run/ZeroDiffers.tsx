@@ -43,11 +43,13 @@ export function ZeroDiffers({
         <LabelInfo
           className={styles['why']}
           label={m.info}
-          info={runTip('resumeCheck', m.differsHint)}
+          info={runTip('resumeCheck', moved.inRun === true ? m.movedInRunHint : m.differsHint)}
         >
-          <strong>{m.differs}</strong>
+          <strong>{moved.inRun === true ? m.movedInRun : m.differs}</strong>
         </LabelInfo>
-        <p className={styles['why']}>{m.movedBy(by.join(' · '), unit)}</p>
+        {by.length === 0 ? null : (
+          <p className={styles['why']}>{m.movedBy(by.join(' · '), unit)}</p>
+        )}
         <p className={styles['why']}>{m.differsValues(at(now), `${at(moved.run)} ${unit}`)}</p>
         {children}
       </div>

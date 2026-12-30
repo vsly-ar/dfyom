@@ -12,7 +12,7 @@ import { AppError } from '../../../shared/errors/app-error'
 import { noopLogger, type Logger } from '../../../shared/logging'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../../shared/result'
 import type { Vec3 } from '../../toolpath/model'
-import { placeNow, type TouchOffPlace } from '../../plan/touch-off'
+import { noSpot, placeNow, type TouchOffPlace } from '../../plan/touch-off'
 import type { ProgramToolChange } from '../../post/export'
 import { parseStickoutLine, splitStickout } from '../../post/grbl/stickout-text'
 import { readZeroLine, type ZeroLine } from '../../post/grbl/zero-line'
@@ -334,6 +334,17 @@ export function withPlace(
   return { ...tc, place, at, spot: spotWords(at, programPerUnit(program.lines, i)) }
 }
 
+/**
+ * The one place that takes the coordinates out of a tool change (DF1692): once the X/Y zero moved,
+ * those of the program are another spot of the piece. Its surface and level stay.
+ */
+export function withoutSpot(tc: ToolChangeInfo): ToolChangeInfo {
+  const { at, spot, place, ...bare } = tc
+  if (tc.surface !== undefined || (at === undefined && spot === undefined && place === undefined))
+    return bare
+  return { ...bare, place: noSpot(place ?? {}, place?.cutSince ?? []) }
+}
+
 /** `X120 Y45` in program units (`k` mm each), as the post writes a spot. */
 function spotWords(at: readonly [number, number], k: number): string {
   const n = (v: number) => String(Number((v / k).toFixed(k === 1 ? 3 : 4)) || 0)
@@ -344,9 +355,10 @@ function spotWords(at: readonly [number, number], k: number): string {
  * DF718: the lines before the marker on 1-based line `line` that say where that tool run touches
  * off (its Z reference surface and spot, DF69; none on the stock top), and its stickout when it has
  * a line of its own (DF945), as the program writes them.
- * A resume's lead-in repeats them before its own tool wait (docs/modes/run-recovery.md#the-lead-in).
+ * A resume's lead-in repeats them before its own tool wait (docs/modes/run-recovery.md#the-lead-in);
+ * `spot` false: not the spot, once the X/Y zero moved (DF1692).
  */
-export function touchOffLines(lines: readonly string[], line: number): string[] {
+export function touchOffLines(lines: readonly string[], line: number, spot = true): string[] {
   // not those of another tool change in between
   const marker = lines.slice(0, line - 1).findLastIndex((l) => MARKER.test(l))
   const from = Math.max(marker + 1, line - 1 - ZREF_LOOKBACK)
@@ -354,7 +366,7 @@ export function touchOffLines(lines: readonly string[], line: number): string[] 
     // DF1552: one cut short is written whole, for its lead-in has no other line to read it by
     const zero = readZeroLine(lines, from + k, line - 1)
     if (zero !== undefined) return [zero.line]
-    return SPOT_LINE.test(l) || parseStickoutLine(l) !== undefined ? [l] : []
+    return (spot && SPOT_LINE.test(l)) || parseStickoutLine(l) !== undefined ? [l] : []
   })
 }
 

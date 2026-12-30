@@ -498,7 +498,9 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               <dd data-touch-off="">
                 {m.touchOffLater(
                   touchOff.zRef.label,
-                  touchOff.zRef.blocked === true ? undefined : spotText(touchOff.zRef.at, units),
+                  touchOff.zRef.blocked === true || touchOff.noSpot === true
+                    ? undefined
+                    : spotText(touchOff.zRef.at, units),
                 )}
               </dd>
             </>

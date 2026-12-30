@@ -94,7 +94,7 @@ describe('the next setup of a face, its earlier setup not proven (DF696)', () =>
     expect(walk(proven.lines).hits[0]).toMatch(/^line \d+ Z-6: /)
     const e = expectErrCode(await t.second({ earlier: cuts() }), 'plan.travel.collision')
     expect(e.message).toContain(
-      'where Pocket 1 in Top is not known to be finished: start at Pocket 1 in Top, or mark it as already cut',
+      'where Pocket 1 in Top is not known to be finished: start at Pocket 1 in Top, or tick “Everything before this start is cut”',
     )
     // the pre-flight names the cause by it
     expect(e.issues[0]!.params).toMatchObject({ after: 'Pocket 1 in Top' })
@@ -135,7 +135,9 @@ describe('the next setup of a face, its earlier setup not proven (DF696)', () =>
     expectOk(await t.second({ earlier: cuts(t.first) }))
     const e = expectErrCode(await t.second({ earlier: cuts() }), 'plan.check')
     expect(e.message).toMatch(message)
-    expect(e.message).toContain('start at Facing 1 in Top, or mark it as already cut')
+    expect(e.message).toContain(
+      'start at Facing 1 in Top, or tick “Everything before this start is cut”',
+    )
     expect(e.issues[0]!.rule).toBe('earlierUnfinished')
   })
 

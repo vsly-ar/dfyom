@@ -532,7 +532,7 @@ Implemented 2026-12-23. After a plain Stop there is no recovery panel, so nothin
 - **When.** A start that goes on with the last run's piece: at an operation, a pass or a line, or one that counts on what the run cut ("Same as the last run", "Everything before this start is cut"); of the same setup, or the file at a line, on the same kind of connection. Not with "New piece", not for a run from the beginning, not for an air pass, and not when the last run cut nothing. A finished run counts too (DF1692): "Same" is its piece.
 - **Agents** get it from `run.job.check` (`zeroMoved`: mm per axis, and the zero of the run).
 
-**Limit.** The record has one zero, the last one cut at. An operation cut before an earlier move is not compared.
+- **Moved during the run (DF1692):** the note says "X/Y zero was moved during the run", also when it is back where it was, and at a start in any setup of the plan, until a new piece. The record has one zero, the last one cut at, so how far the cuts before the move are off is not said.
 
 **Tests:** `commands.kept-cut.test.ts` (§ DF1234), `RunPiece.test.tsx`, `RunMode.recovery.test.tsx`, e2e `run-piece`, `run-recovery-launch`.
 

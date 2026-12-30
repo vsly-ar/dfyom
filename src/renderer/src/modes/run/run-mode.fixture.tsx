@@ -76,7 +76,8 @@ const pieceUnknown = (ended: true | undefined): AppErrorData =>
       }
 const ADVICE: AppErrorData = {
   code: 'plan.check',
-  message: 'Facing 1 is not known to be finished: start at Facing 1, or mark it as already cut',
+  message:
+    'Facing 1 is not known to be finished: start at Facing 1, or tick “Everything before this start is cut”',
   issues: [{ path: ['from'], rule: 'earlierUnfinished', message: 'Pocket 1 counts on Facing 1' }],
   frames: [],
 }

@@ -105,6 +105,17 @@ describe('the same piece or a new one (DF694)', () => {
     await waitFor(() => expect(d.queryByText('Work zero differs from the run')).toBeNull())
   })
 
+  it('the X/Y zero moved during the run and put back (DF1692): said, without a distance', async () => {
+    const t = await renderRun()
+    t.machine.zeroMoved = { run: [-292.5, -179.6, -20], inRun: true }
+    const { d } = await resume(t)
+    await piece(d)
+    expect(await d.findByText('X/Y zero was moved during the run')).toBeVisible()
+    expect(d.queryByText('Work zero differs from the run')).toBeNull()
+    expect(d.queryByText(/^Moved /)).toBeNull()
+    await expectNoAxeViolations()
+  })
+
   it('cut by an earlier version (DF1121): said, and the operator can say it is cut', async () => {
     const t = await renderRun()
     t.machine.cutChanged = 'Facing 1'
