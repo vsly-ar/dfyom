@@ -119,6 +119,8 @@ function tipRoom(
         : openingRadius(port, loopChamferRegion(g))
     return {
       air,
+      // an onion skin is no finished floor: it goes with the offcut
+      ...(e.depth !== undefined && held === 0 ? { floor: true as const } : {}),
       ...(corner === undefined ? {} : { corner }),
       ...(narrow === undefined ? {} : { narrow }),
       ...(narrow !== undefined && e.loops !== undefined ? { facing: true as const } : {}),
@@ -131,7 +133,12 @@ function tipRoom(
     edge?.kind === 'profile'
       ? edge.depth.mapOr<number | undefined>(undefined, (d) => d.canonical)
       : chamferHole(op, edge === undefined ? [] : [edge]).bore
-  return { air: bore ?? through, corner: g.edgeDiameter / 2, ...slot }
+  return {
+    air: bore ?? through,
+    ...(bore === undefined ? {} : { floor: true as const }),
+    corner: g.edgeDiameter / 2,
+    ...slot,
+  }
 }
 
 const hasTabs = (p: Extract<Operation, { kind: 'profile' }>): boolean =>
