@@ -413,7 +413,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1663](backlog/run.md#df1663) · S1 · Run · alpha 6 · The controller's answer to a jog gets lost, cause unknown
 
-- [DF1665](backlog/run.md#df1665) · S2 · Run · alpha 6 · The start windows don't show that they are checking: it looks like the run can't start
+- [DF1665](backlog/run.md#df1665) · S2 · Run · alpha 6, design drafted · The start windows don't show that they are checking: it looks like the run can't start
 
 - [DF1667](backlog/run.md#df1667) · S4 · Run · alpha 6 · G and Ctrl/Cmd+G don't open Go to while the floating Jog panel is open
 
@@ -421,13 +421,13 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1669](backlog/run.md#df1669) · S2 · Run · alpha 6, being built · Resuming after an alarm is held up by the alignment
 
-- [DF1673](backlog/run.md#df1673) · S3 · Run · alpha 6, design first · Anchor mark: a shallow mark to find X and Y zero again
+- [DF1673](backlog/run.md#df1673) · S3 · Run · alpha 6, design drafted · Anchor mark: a shallow mark to find X and Y zero again
 
-- [DF1674](backlog/run.md#df1674) · S3 · Run · alpha 6, design first · Active run state, and the panels of Run in a better order
+- [DF1674](backlog/run.md#df1674) · S3 · Run · alpha 6, design drafted · Active run state, and the panels of Run in a better order
 
-- [DF1675](backlog/run.md#df1675) · S2 · Run · alpha 6, design first · Set the current tool and confirm its Z0, to skip a needless tool change
+- [DF1675](backlog/run.md#df1675) · S2 · Run · alpha 6, design drafted · Set the current tool and confirm its Z0, to skip a needless tool change
 
-- [DF1676](backlog/run.md#df1676) · S3 · Run · alpha 6, design first · Quick slots: switch between machine and work coordinates
+- [DF1676](backlog/run.md#df1676) · S3 · Run · alpha 6, design drafted · Quick slots: switch between machine and work coordinates
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 

@@ -44,6 +44,8 @@ User (TG #1129): run only one operation or pass: a mode beside Air pass when a r
 
 User again, 2026-12-29 (TG #1477): in a tool or setup change and when stopped, a right click on a pass in the list offers "Run this alone".
 
+"Run this alone" by right click, and recommended answers to RNQ1–RNQ3: [proposal-run-screen.md § 5](../proposal-run-screen.md#5-run-this-alone).
+
 ### DF1444
 
 Found in alpha 1c (SF6, 2026-12-26): it shows both "The line starts in the material at Z -1.500", the level at the line, and "Not known to be cut … Z −2.000", the level the tool goes on to. Recommended: one notice. The older one and the lead-in steps also write a hyphen for the minus sign.
@@ -156,6 +158,8 @@ User, 2026-12-28 (TG #1473), at a real start: the window gave no sign that it wa
 
 Recommendation: one place beside Start that always says why it is not ready: busy (spinner, what is being checked, progress when known), a question to answer (leads to it, as DF1656 does), a refusal (with its way out), ready. No other state looks like a disabled button alone. Same for "Start run?", the setup change and the tool change. Begin with screenshots of every state, a slow check included; measure how long the check takes on a large plan and whether part of it can run before the window opens (see DF1516).
 
+Design: [proposal-run-screen.md](../proposal-run-screen.md).
+
 ### DF1667
 
 While the floating Jog panel is open, `G` and `Ctrl/Cmd+G` do nothing, because the panel counts as a dialog. Found with DF1661. Decide whether the panel should count for these keys.
@@ -174,6 +178,8 @@ User, 2026-12-29 (TG #1476): chips triggered the Y limit switch in the last pass
 
 User, 2026-12-29 (TG #1476): a quick cut "Anchor mark": a shallow mark (0.2 mm by default) at exact coordinates, typically the work zero, without a move in X or Y, with the current or a chosen tool. In Calibration, to check X and Y zero later (after homing again): cut (opens quick cuts with it chosen), go to it, and adjust the work zero from here after jogging onto the mark. The project keeps the mark's coordinates.
 
+Design: [proposal-run-screen.md](../proposal-run-screen.md).
+
 ### DF1674
 
 User, 2026-12-29 (TG #1476, #1477):
@@ -187,15 +193,21 @@ User, 2026-12-29 (TG #1476, #1477):
 
 One design with DF1665 and DF1675. Stop, feed hold and Reset stay in reach in every state.
 
+Design: [proposal-run-screen.md](../proposal-run-screen.md).
+
 ### DF1675
 
 User, 2026-12-29 (TG #1476, #1477): a button below Current tool confirms that Z0 is right for this tool. It is cleared when the current tool changes, when homing starts or is lost, and by hand. It replaces some Z0 questions at start, resume and continue; when it stands and the tool is the one needed, the app offers to skip the tool change by confirming both. In a tool or setup change and when stopped, a right click on a tool sets it as current.
 
 A wrong Z0 cuts too deep: the design names every event that clears it, a new Z zero and another reference surface included ([z-reference.md](../../modes/z-reference.md)).
 
+Design: [proposal-run-screen.md](../proposal-run-screen.md).
+
 ### DF1676
 
 User, 2026-12-29 (TG #1476): a toggle in the Quick slots header between machine and work coordinates.
+
+Design: [proposal-run-screen.md](../proposal-run-screen.md).
 
 ### X1
 
