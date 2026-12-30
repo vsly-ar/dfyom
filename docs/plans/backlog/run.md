@@ -40,7 +40,7 @@ Found with DF718: after a start at a line, an air pass never offers Keep this to
 
 ### DF992
 
-User (TG #1129): run only one operation or pass: a mode beside Air pass when a run starts, with a list of the current setup's operations. Design: [proposal-run-one-operation.md](../proposal-run-one-operation.md) (draft, RNQ1–RNQ3 open)
+User (TG #1129): run only one operation or pass: a mode beside Air pass when a run starts, with a list of the current setup's operations. Design: [proposal-run-one-operation.md](../proposal-run-one-operation.md) (accepted, RNQ1–RNQ3 taken as recommended 2026-12-29)
 
 User again, 2026-12-29 (TG #1477): in a tool or setup change and when stopped, a right click on a pass in the list offers "Run this alone".
 
