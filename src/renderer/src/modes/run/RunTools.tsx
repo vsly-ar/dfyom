@@ -1,8 +1,9 @@
-// Hardening DF972: the inspector's "Tools" group: the tools of the chosen plan's setup in the order
+// Hardening DF972 (DF1674 RS3: in the navigator): the "Tools" group: the tools of the chosen plan's setup in the order
 // its program first uses them (`setupTools`: the program's numbers and stickouts), each with its
 // number, name, diameter and the stickout to set; during a run of the setup the tool in the spindle
-// is marked. Read-only, closed until the user opens it.
-// Doc: docs/modes/run-layout.md#tools-of-the-setup-df972
+// is marked, and the tool of the pass under the pointer or chosen in the list is highlighted.
+// Read-only, closed until the user opens it. Under it the current tool (DF216).
+// Doc: docs/modes/run-layout.md#tools-of-the-setup-df972, #left-and-right-df1674
 import { useMemo } from 'react'
 import type { LoadedPlan } from '../../../../core/plan/plan'
 import type { SetupDTO } from '../../../../core/plan/plan.dto'
@@ -13,8 +14,12 @@ import { runMessages, runTip, runTips } from '../../messages/run'
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import { useRegion2d } from '../../shell/ShellContext'
 import { InspectorGroup, LabelInfo, StatusChip, TruncatedText } from '../../ui'
-import { activeJob } from './machine-state'
-import type { SettledStatus } from './settled-status'
+import { activeJob, isConnected } from './machine-state'
+import { setupChangeTools } from './plan-info'
+import { useRun } from './run-store'
+import { useSettledStatus, type SettledStatus } from './settled-status'
+import { withToolName } from './ToolName'
+import { useRunWorkholding } from './useRunWorkholding'
 import styles from './Run.module.css'
 
 const m = runMessages.toolList
@@ -52,9 +57,12 @@ export function RunTools({
   units: UnitSystem
 }): React.JSX.Element | null {
   const port = useRegion2d()
+  const passHover = useRun((s) => s.passTool.hover)
+  const passChosen = useRun((s) => s.passTool.chosen)
   const tools = useMemo(() => setupTools(plan, setup, port), [plan, setup, port])
   // a setup without a program (all of it already cut): nothing to set up
   if (tools !== 'leg' && tools.length === 0) return null
+  const passTool = passHover ?? passChosen
   const current = tools === 'leg' ? undefined : toolInSpindle(plan, setup, tools, status)
   return (
     <InspectorGroup
@@ -80,6 +88,7 @@ export function RunTools({
               key={t.toolId}
               className={styles['toolListRow']}
               aria-current={t === current ? 'true' : undefined}
+              data-of-pass={t.n === passTool ? '' : undefined}
             >
               <span className={styles['toolListNumber']}>
                 {runMessages.operations.toolShort(t.n)}
@@ -99,5 +108,52 @@ export function RunTools({
         </ol>
       )}
     </InspectorGroup>
+  )
+}
+
+/**
+ * DF1674 RS3: the navigator's Tools and, under it, the current tool. A program file has no plan:
+ * no tools.
+ */
+export function SetupTools({ units }: { units: UnitSystem }): React.JSX.Element | null {
+  const status = useSettledStatus()
+  const workholding = useRunWorkholding()
+  const setupChange = useRun((s) => s.setupChange)
+  const toolOut = useRun((s) => s.toolOut)
+  if (workholding === undefined) return null
+  const { plan, setup, tool } = workholding
+  const p = runMessages.progress
+  // DF1607: while the setup change waits, what is in the spindle, not what goes in next
+  const changing =
+    setupChange === setup.id
+      ? setupChangeTools(plan.dto, setup.id, status.toolInSpindle)
+      : undefined
+  const laser = status.laser?.name ?? ''
+  // DF216: the tool in the spindle (the guard's, Q189), its name in bold; DF785: the laser while
+  // the tool is out for it
+  const line =
+    tool === undefined || !isConnected(status) ? undefined : toolOut ? (
+      withToolName(p.currentLaser(runMessages.operations.laser(laser)), laser)
+    ) : changing?.change === true ? (
+      changing.inSpindle === undefined ? undefined : (
+        withToolName(p.currentLaser(changing.inSpindle.name), changing.inSpindle.name)
+      )
+    ) : (
+      <>
+        {withToolName(p.currentTool(tool.tool.name, tool.n), tool.tool.name)}
+        {tool.stickout > 0
+          ? stickoutMessages.after(stickoutValue(tool.stickout, units), tool.exact)
+          : null}
+      </>
+    )
+  return (
+    <>
+      <RunTools plan={plan} setup={setup} status={status} units={units} />
+      {line === undefined ? null : (
+        <p className={styles['currentTool']} data-current-tool="">
+          {line}
+        </p>
+      )}
+    </>
   )
 }

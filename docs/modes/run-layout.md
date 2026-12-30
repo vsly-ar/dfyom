@@ -57,7 +57,7 @@ Start run and the run's progress stay on the right beside the DRO and the overri
 
 ### Stable height (DF34)
 
-The list never changes height on its own while a run streams, so the Connection, Homing and Jog sections below it never move:
+The list never changes height on its own while a run streams (since [DF1674](#left-and-right-df1674) it fills the free height, and the card is in the inspector), so the Connection, Homing and Jog sections below it never move:
 
 - **The card** reserves every line it can show (count, label, tool, progress, phase, the button and its reason line) whether or not it has content. Between operations it reads "Up next" in the same box.
 - **The list** is a viewport of `min(n, 5)` rows for `n` operations, fixed when the plan, setup or record changes (each of these is a user action or a run start). It scrolls inside itself to keep the current row in view (an instant scroll under reduced motion). DF226's "4 done" collapse goes away: scrolling replaces it, because a collapse removes rows mid-run.
@@ -319,7 +319,7 @@ DF228 copy sweep (implemented): the check covers **every** group of `runMessages
 
 Status: implemented (hardening DF972, user 2026-12-19: "add a tool list to the Run mode for the selected plan & setup. Collapsed by default.")
 
-A **Tools** group in the inspector, between the Run group and Overrides ([`RunTools.tsx`](../../src/renderer/src/modes/run/RunTools.tsx)), an [`InspectorGroup` accordion](../conventions/inspector-layout.md#inspector-structure-df110): closed until the user opens it, then remembered (`run.toolList`).
+A **Tools** group in the navigator, under the passes since [DF1674](#left-and-right-df1674) ([`RunTools.tsx`](../../src/renderer/src/modes/run/RunTools.tsx)), an [`InspectorGroup` accordion](../conventions/inspector-layout.md#inspector-structure-df110): closed until the user opens it, then remembered (`run.toolList`).
 
 - **Closed:** "Tools · 4", the number of tools.
 - **Open:** each tool once, in the order the program first uses it: its number (`T1`), its name, its diameter and the [stickout to set](plan-v0.1.md#stickout-in-the-plan-df945), "· exact" where a laser's focus counts from its tip. Read-only. What a stickout and "exact" mean is the group's (i).
@@ -331,6 +331,20 @@ A **Tools** group in the inspector, between the Run group and Overrides ([`RunTo
 - **One source:** `setupTools` ([`program-tools.ts`](../../src/core/plan/program-tools.ts)) reads the tools from the plan as it is machined, so a pass's own tool and the pass order count; its test compares it with the exported program's tool changes. Run's current tool, the pre-flight's tools and first stickout, the setup change's first tool and the operations' tool numbers take the same order. Lengths are in the project's units with the program header's decimals. Not known before the toolpaths: a tool whose operations have nothing to cut in their [tile](tiling.md) is listed, though the program leaves it out.
 - **Agent API:** none; `plan_get`'s tool runs say it.
 - **Tests:** `program-tools.test.ts`, `resume-points.test.ts` (against the exported program, and a resume at every point), `commands.own-tool.test.ts` (a resume on the emulator), `RunTools.test.tsx`, `run-toolchange.e2e.ts`.
+
+## Left and right (DF1674)
+
+Status: implemented (RS3 of [proposal-run-screen.md](../plans/proposal-run-screen.md#3-layout)). It replaces where [§ 1](#1-operations-at-the-top-of-the-navigator) and [Tools](#tools-of-the-setup-df972) put the card, the tools and the overrides.
+
+**The navigator, from the top:** the [Connection row](#connection-row-df1674), then what must be seen at once (alarm, door, lost connection, reconnecting), then the part that scrolls: Passes, Tools with the current tool under it, Overrides, the reason chip, Homing, Jog, and a refusal last (DF34). The alarm and connection panels follow the live status and lie above the scroller, so no fold and no scroll position hides them.
+
+**The inspector** has the position and the run. The pass's card (`RunPassCard`) is right below the run's progress. The list on the left keeps the mark of the running pass.
+
+- **Folding.** Tools, Overrides, Homing and Jog each fold alone (`useFold` in [`run-view.ts`](../../src/renderer/src/modes/run/run-view.ts), an [`InspectorGroup`](../conventions/inspector-layout.md#inspector-structure-df110) accordion). The user's choice is remembered in the app settings under `run.toolList`, `run.overrides`, `run.homing` and `run.jog`. Where the run's state folds or opens a section, nothing is written, and the user's own arrangement comes back. Not homed, Homing is open.
+- **Overrides folded** say what isn't at 100 %: "Feed 80 %".
+- **The list's height** (`listRoom`): all rows where there is room, else what is left above the pinned Jog section, at least five rows. A refusal after Jog doesn't count, so it moves nothing. For 10 s after the user scrolled the list, it doesn't follow the run.
+- **A pass marks its tool** in Tools: under the pointer or the focus while it is there, chosen for as long as it is chosen.
+- **Hotkeys** of a control in a folded section unfold it and press it; one that may not act says why and stays folded. The jog pad's keys change its step and feed without unfolding it.
 
 ## Run states (DF1674)
 

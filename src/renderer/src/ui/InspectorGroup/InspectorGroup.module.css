@@ -130,8 +130,17 @@
   transform: none;
 }
 
-.toggle:hover,
-.toggle:hover .chevron,
+.toggle:disabled {
+  cursor: default;
+}
+
+.toggle:disabled .titleText,
+.toggle:disabled .chevron {
+  color: var(--text-muted);
+}
+
+.toggle:hover:enabled,
+.toggle:hover:enabled .chevron,
 .moreToggle:hover .chevron {
   color: var(--text);
 }

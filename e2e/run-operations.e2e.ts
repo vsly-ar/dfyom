@@ -291,7 +291,7 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
   }
   // DF228 RL3: at the top of the navigator, the card above the list
   const list = navigator.getByRole('list', { name: 'Passes' })
-  const card = navigator.getByRole('region', { name: 'Current operation' })
+  const card = page.getByRole('region', { name: 'Current operation' })
 
   // past the start's waits: the first operation cuts, the card in its place, the next pending
   await expect
@@ -425,14 +425,14 @@ test('run: a stopped operation keeps its percentage and stop line in the list (D
     const section = nav.getByRole('region', { name: 'Passes' })
     await expect(section.getByRole('combobox', { name: 'Plan' })).toBeVisible()
     await expect(section.getByRole('button', { name: /, Pending/ })).toHaveCount(2)
-    await expect(section.getByRole('region', { name: 'Current operation' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Current operation' })).toHaveCount(0)
     await page.mouse.move(0, 0)
     await captureSizes(page, 'disconnected')
   })
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   // DF228 RL3: at the top of the navigator, the card above the list
   const list = navigator.getByRole('list', { name: 'Passes' })
-  const card = navigator.getByRole('region', { name: 'Current operation' })
+  const card = page.getByRole('region', { name: 'Current operation' })
   // past the start's waits, the first operation cuts past a few percent
   await expect
     .poll(
@@ -495,7 +495,7 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   // DF228 RL3: at the top of the navigator, the card above the list
   const list = navigator.getByRole('list', { name: 'Passes' })
-  const card = navigator.getByRole('region', { name: 'Current operation' })
+  const card = page.getByRole('region', { name: 'Current operation' })
   await expect
     .poll(
       async () => {
@@ -639,7 +639,7 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
   )
   // while the run streams (past the start's waits): the Spindle tab with its dot
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
-  const card = navigator.getByRole('region', { name: 'Current operation' })
+  const card = page.getByRole('region', { name: 'Current operation' })
   await expect
     .poll(
       async () => {
@@ -701,7 +701,7 @@ test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a s
     true,
   )
   const list = navigator.getByRole('list', { name: 'Passes' })
-  const card = navigator.getByRole('region', { name: 'Current operation' })
+  const card = page.getByRole('region', { name: 'Current operation' })
   await expect(list.getByRole('button')).toHaveCount(3)
   await expect(list.getByRole('button').nth(0)).toHaveAttribute(
     'aria-label',
@@ -860,7 +860,7 @@ test('run: a pass marked as cut leaves the program and stays in the list as Cut 
   ])
   await preflight.getByRole('button', { name: 'Start simulation' }).click()
   // the run's own list: the finish and the chamfer, no roughing
-  await expect(navigator.getByRole('region', { name: 'Current operation' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Current operation' })).toBeVisible()
   await expect(list.getByRole('button', { name: /Flat 6/ })).not.toHaveCount(0)
   await expect(list.getByRole('button', { name: /Flat 8/ })).toHaveCount(0)
   await expect(cutRow).toHaveCount(0)

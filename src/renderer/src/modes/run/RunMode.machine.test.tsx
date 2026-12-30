@@ -720,24 +720,21 @@ describe('Run mode', () => {
     expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
   })
 
-  it('overrides in the inspector: ±10 %, reset, rapids; a changed value is explained (M6)', async () => {
+  it('overrides in the navigator: ±10 %, reset, rapids; a changed value is explained (M6)', async () => {
     const t = await renderRun()
     await connectAndHome(t)
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
-    const section = within(inspector.getByRole('region', { name: 'Overrides' }))
-    // Run and Overrides take the inspectors' group header style (DF110 S6): h3 titles, Reset none;
-    // DF228 RL8: Machine settings is a dock tab
+    const section = within(within(t.nav()).getByRole('region', { name: 'Overrides' }))
+    // DF228 RL8: Machine settings is a dock tab; DF1674: tools and overrides are in the navigator
     expect(inspector.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
       'Run',
-      'Tools· 4',
-      'Overrides',
     ])
     // DF1674: Reset is in the navigator's Connection row
     expect(inspector.queryByRole('button', { name: 'Reset (immediate)' })).toBeNull()
     // DF228 RL4: how long an override lasts is the group's (i), never a line under the sliders
     expect(
-      inspector.getByRole('button', {
+      section.getByRole('button', {
         name: 'About Overrides',
         description: /until reset or the program ends/,
       }),

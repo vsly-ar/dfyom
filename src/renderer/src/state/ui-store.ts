@@ -259,6 +259,9 @@ export interface UiState {
   readonly inspectorRequest: number
   /** Asks the shell to show a collapsed inspector (the part menu's Split part…). */
   showInspector(): void
+  /** DF1674: the same for a collapsed navigator (a hotkey whose button is there). */
+  readonly navigatorRequest: number
+  showNavigator(): void
   /**
    * The split line or level the Split section's field has focus on, or the viewport holds or
    * hovers (split parts 4a polish): drawn in the accent in the exploded preview. View state only.
@@ -636,6 +639,8 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     setReferencePreview: (referencePreview) => set({ referencePreview }),
     inspectorRequest: 0,
     showInspector: () => set((s) => ({ inspectorRequest: s.inspectorRequest + 1 })),
+    navigatorRequest: 0,
+    showNavigator: () => set((s) => ({ navigatorRequest: s.navigatorRequest + 1 })),
     splitFocus: null,
     setSplitFocus: (splitFocus) =>
       set((s) =>

@@ -72,6 +72,8 @@ export interface InspectorGroupProps extends DisclosureProps, SectionAttributes 
    * (`revealInInspector` finds nothing in a closed one). Its fields' own state goes when it closes.
    */
   lazy?: boolean
+  /** DF1674: an accordion that is closed now and cannot be opened; its content stays mounted. */
+  locked?: boolean
   /** Muted text after the title while closed: the values that matter ("0° · Centre"). */
   summary?: string | undefined
   /**
@@ -120,6 +122,13 @@ function useDisclosure(
     p.open ?? remembered ?? (p.rememberKey === undefined ? local : p.defaultOpen) ?? false
   const open = chosen || p.forceOpen === true
   const [anim, setAnim] = useState<'opening' | 'closing' | undefined>(undefined)
+  // DF1674: the caller opened or closed it (the run's state), not a click: the same motion
+  const [was, setWas] = useState(open)
+  if (was !== open) {
+    setWas(open)
+    if (p.open !== undefined && anim === undefined && motionMs('--motion-base') > 0)
+      setAnim(open ? 'opening' : 'closing')
+  }
   const set = (next: boolean) => {
     // reduced motion (or no tokens: tests) zeroes the duration: no fold, the change is instant
     setAnim(motionMs('--motion-base') > 0 ? (next ? 'opening' : 'closing') : undefined)
@@ -197,6 +206,7 @@ function InspectorGroupRoot({
   children,
   collapsible = false,
   lazy = false,
+  locked = false,
   summary,
   severity,
   meta,
@@ -220,10 +230,12 @@ function InspectorGroupRoot({
   const ownInfoId = useId()
   const infoId = infoIdProp ?? ownInfoId
   const ref = useRef<HTMLElement>(null)
-  const { open, anim, set } = useDisclosure(
+  const disclosure = useDisclosure(
     { rememberKey, defaultOpen, open: openProp, onOpenChange, forceOpen },
     ref,
   )
+  const { anim, set } = disclosure
+  const open = disclosure.open && !locked
   const shown = !collapsible || open
   const host = useInfoSlotHost()
   const active =
@@ -254,6 +266,7 @@ function InspectorGroupRoot({
               className={styles['toggle']}
               aria-expanded={open}
               aria-controls={bodyId}
+              disabled={locked}
               onClick={() => set(!open)}
             >
               <span className={styles['chevron']} data-open={open || undefined}>

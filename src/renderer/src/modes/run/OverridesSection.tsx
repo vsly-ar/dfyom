@@ -33,6 +33,7 @@ import { formatFeed } from './machine-state'
 import { machineOverrideLimits, type MachineOverrideLimits } from './plan-info'
 import { NO_PLAN, useRun, type OverrideChange } from './run-store'
 import { overrideViews, RUN_INFO } from './runInfoViews'
+import type { FoldState } from './run-view'
 import styles from './Run.module.css'
 
 const m = runMessages.overrides
@@ -55,6 +56,19 @@ type OverridesStatus = Omit<SettledStatus, 'job'> & {
   readonly job?: SettledStatus['job'] & Partial<Pick<NonNullable<RunStatus['job']>, 'programmed'>>
 }
 
+/** Folded, what is not at 100 %: "Feed 80 %". */
+function changedSummary(ov: OverridesStatus['overrides']): string | undefined {
+  if (ov === undefined) return undefined
+  const changed = (
+    [
+      [m.feed, ov.feed],
+      [m.spindle, ov.spindle],
+      [m.rapids, ov.rapid],
+    ] as const
+  ).filter(([, v]) => v !== 100)
+  return changed.length === 0 ? undefined : changed.map(([l, v]) => `${l} ${v} %`).join(' · ')
+}
+
 export function OverridesSection({
   status,
   onChange,
@@ -62,6 +76,7 @@ export function OverridesSection({
   units = 'mm',
   controller = overrideLimits('grbl'),
   feedDownKey,
+  fold,
 }: {
   /** `programmed`: the F and S of the last acknowledged line, which the overrides scale. */
   status: OverridesStatus
@@ -72,6 +87,8 @@ export function OverridesSection({
   controller?: OverrideLimits
   /** DF1477: the hotkey of the feed's − (there is none for +). */
   feedDownKey?: HotkeyMarks | undefined
+  /** DF1674: folds, as the navigator says; absent: always open. */
+  fold?: FoldState | undefined
 }): React.JSX.Element {
   const ov = status.overrides
   // a critical alarm waits for a reset: GRBL takes no override then
@@ -89,7 +106,13 @@ export function OverridesSection({
   const rapid = String(ov?.rapid ?? 100) as Rapid
   return (
     // DF228 RL4: "Overrides apply until reset …" is the section's (i), not a line that appears
-    <InspectorGroup title={m.title} info={runTips.overrides} infoLabel={runMessages.about(m.title)}>
+    <InspectorGroup
+      title={m.title}
+      info={runTips.overrides}
+      infoLabel={runMessages.about(m.title)}
+      {...(fold === undefined ? {} : { collapsible: true, ...fold, summary: changedSummary(ov) })}
+      data-run-overrides=""
+    >
       <OverrideRow
         which="feed"
         label={m.feed}

@@ -243,7 +243,7 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
     // DF437: polled from the test, the pass's last 8 % ran out between a read and the click on a
     // software renderer; held from the status pushes instead. The roughing at 100×, its end at 10×
     // and the walls at real time: the time scale changes how fast the passes go, not what they cut
-    const card = navigator.getByRole('region', { name: 'Current operation' })
+    const card = page.getByRole('region', { name: 'Current operation' })
     const resume = machine.getByRole('button', { name: 'Resume', exact: true })
     const scale = (s: number) => ({ name: 'run.timeScale.set', args: { scale: s } })
     await atProgress(app, page, 'Pocket 1 · Clearing', 0, [scale(100)])

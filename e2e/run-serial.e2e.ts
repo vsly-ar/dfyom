@@ -366,8 +366,8 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
       .click()
     await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
 
-    // M6: feed +10 % and rapids 50 % in the inspector, as GRBL reports them (Ov)
-    const overrides = inspector.getByRole('region', { name: 'Overrides' })
+    // M6: feed +10 % and rapids 50 % in the navigator (DF1674), as GRBL reports them (Ov)
+    const overrides = navigator.getByRole('region', { name: 'Overrides' })
     const feed = overrides.getByRole('group', { name: 'Feed' })
     await feed.getByRole('button', { name: 'Increase feed override by 10 %' }).click()
     await expect(feed.getByText('110 %')).toBeVisible()

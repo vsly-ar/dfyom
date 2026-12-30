@@ -24,7 +24,6 @@ const rows = () => within(group()).getAllByRole('listitem')
 describe('the Tools group of a plan (DF972)', () => {
   it('closed with the count, then each tool once in the program’s order; remembered open', async () => {
     const t = await renderRun()
-    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const plan = t.plan()
     const setup = plan.setups[0]!
     const loaded = loadPlanDTO(plan, 'mm', 'test').unwrap()
@@ -59,7 +58,6 @@ describe('the Tools group of a plan (DF972)', () => {
 
   it('marks the tool in the spindle during a run of this setup only', async () => {
     const t = await renderRun()
-    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     await t.user.click(toggle())
     await connectAndHome(t)
     const plan = t.plan()
@@ -96,7 +94,6 @@ describe('the Tools group of a plan (DF972)', () => {
 
   it('manual control or a program file instead of the plan: no group', async () => {
     const t = await renderRun()
-    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const { planId } = runStoreOf(t.bridge).getState()
     expect(group()).toBeInTheDocument()
     act(() => runStoreOf(t.bridge).setState({ planId: NO_PLAN }))
@@ -110,9 +107,8 @@ describe('the Tools group of a plan (DF972)', () => {
   })
 
   it('a setup cut in full: no group', async () => {
-    const t = await renderRun({ allCut: 'draft' })
-    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
-    expect(screen.getByRole('complementary', { name: 'Inspector' })).toBeInTheDocument()
+    await renderRun({ allCut: 'draft' })
+    expect(await screen.findByRole('region', { name: 'Homing' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Tools' })).toBeNull()
   })
 })

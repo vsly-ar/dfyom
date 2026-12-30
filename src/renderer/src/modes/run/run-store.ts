@@ -1016,6 +1016,11 @@ export interface RunState {
    * whose toolpath the 3D view shows alone).
    */
   readonly focusedOperation: FocusedOperation | undefined
+  /**
+   * DF1674 RS3: the tool number of the pass under the pointer or the focus, and of the chosen pass:
+   * marked in Tools.
+   */
+  readonly passTool: { readonly hover?: number | undefined; readonly chosen?: number | undefined }
   /** DF93: the external gCode file shown, while one is. */
   readonly file: RunFileView | undefined
   /** DF93: the recently run gCode files (main's list), newest first. */
@@ -1209,6 +1214,7 @@ export interface RunState {
   revealLine(line: number): void
   /** DF226 RO2: chooses an operation row of a job (`undefined`: none). */
   focusOperation(focus: FocusedOperation | undefined): void
+  setPassTool(tool: { hover?: number | undefined; chosen?: number | undefined }): void
   setMachine(machineId: string | undefined): void
   setSetup(setupId: string | undefined): void
   setSetupChangeOpen(open: boolean): void
@@ -2087,6 +2093,8 @@ export function createRunStore(
       program: undefined,
       gcodeReveal: undefined,
       focusedOperation: undefined,
+      passTool: {},
+      setPassTool: (passTool) => set((s) => ({ passTool: { ...s.passTool, ...passTool } })),
       file: undefined,
       airStockTop: undefined,
       recentFiles: [],

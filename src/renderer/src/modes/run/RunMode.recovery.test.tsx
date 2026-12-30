@@ -114,7 +114,7 @@ describe('Run mode without a project (DF80)', () => {
       }),
     )
     expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
-    const overrides = within(inspector.getByRole('region', { name: 'Overrides' }))
+    const overrides = within(within(t.nav()).getByRole('region', { name: 'Overrides' }))
     await t.user.click(
       within(overrides.getByRole('group', { name: 'Feed' })).getByRole('button', {
         name: 'Increase feed override by 10 %',
@@ -1577,7 +1577,9 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
       }),
     })
     const section = within(t.nav()).getByRole('region', { name: 'Passes' })
-    const card = await within(section).findByRole('region', { name: 'Current operation' })
+    // DF1674: the card is in the inspector's Run group
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const card = await screen.findByRole('region', { name: 'Current operation' })
     expect(card).toHaveTextContent('Up next')
     expect(card).toHaveTextContent(planResumePoints(plan, undefined)[0]!.label)
     expect(within(section).getAllByRole('button', { name: /, Pending/ }).length).toBeGreaterThan(1)

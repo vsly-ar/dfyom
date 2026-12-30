@@ -1,35 +1,34 @@
 // Run mode inspector (ui.md#app-shell: "In run mode: DRO, run progress, run controls"): the DRO,
 // the run's progress (whose run it is (M7), lines done/total, section label, elapsed), "Start run"
 // (through the pre-flight dialog) and "Resume from…" after a stopped or failed run (M5), the wait
-// the run is at, how the last run ended, and the overrides (M6).
+// the run is at and how the last run ended.
 // Reset (immediate) is in the navigator's Connection row (DF1674 RS1).
 // Feed hold, resume and Stop live in the main toolbar (MachineToolbar). Without a project (DF80) the
-// run section is the "Open a project to run a plan" empty state; the DRO and overrides stay.
-// DF228 RL8: Machine settings moved to the dock's last tab; the inspector holds the position, the
-// run and the overrides.
+// run section is the "Open a project to run a plan" empty state; the DRO stays.
+// DF228 RL8: Machine settings moved to the dock's last tab; the inspector holds the position and
+// the run.
 // There, "Run gCode file…" and the recent files open an external gCode file, whose card and
-// "Start run" then take the run section (DF93). Run and Overrides are `InspectorGroup`s (the
+// "Start run" then take the run section (DF93). Run is an `InspectorGroup` (the
 // inspectors' group header style, DF110 S6).
 // DF129 RC6: the Position header's menu, "The machine lost power…" while idle (Q171).
 // DF133 RW1: under the DRO, one line on the setup's workholding in the view (outlined until homed,
 // hidden until the work zero is set; docs/modes/run-workholding.md#trust-what-the-guard-knows);
 // RW5: under it the live clearance chip (#live-clearance). DF198 SP4: then the stock corner on the
 // machine against the setup's placement (docs/modes/stock-placement.md#ui-sketch).
-// DF216: the current tool's line in the Run group and the tool names in bold.
 // Hardening DF226 RO2: the program's time left beside the elapsed time. DF228 RL3: the run's
 // operations (the current-operation card and the list) moved to the top of the navigator; Start
 // run, the progress, Resume from…, the wait line and the recovery stay here.
-// DF972: the setup's tools in a closed group under it (RunTools.tsx).
+// DF1674 RS3: the pass's card (RunPassCard) is right below the run's progress; the setup's tools,
+// the current tool (DF216) and the overrides (M6) are in the navigator
+// (docs/modes/run-layout.md#left-and-right-df1674).
 // Doc: docs/modes/run-operations.md#ui-sketch, docs/modes/run-layout.md#what-moves-what-stays
 // Doc: docs/modes/run.md#run-without-a-project-df80, #run-an-external-g-code-file-df93, #the-current-tool-in-bold-df216
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #jobs-and-progress,
 // docs/conventions/inspector-layout.md#group-header-style
 import { notStarted } from '../../../../core/run/not-started'
 import { useId, useRef, useState, type ComponentProps } from 'react'
-import { useShallow } from 'zustand/react/shallow'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { runMessages, runTip, runTips } from '../../messages/run'
-import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import {
   Button,
   ConfirmDialog,
@@ -53,9 +52,8 @@ import { AlignmentPanel } from './AlignmentPanel'
 import { ClearanceChip } from './ClearanceChip'
 import { Dro } from './Dro'
 import { QuickSlots, useZeroHover } from './QuickSlots'
-import { OverridesSection, useMachineOverrideLimits } from './OverridesSection'
 import { useRunPlan } from './run-plan'
-import { canResume, planRunInfo, setupChangeTools } from './plan-info'
+import { canResume, planRunInfo } from './plan-info'
 import { pauseMessage } from './RunDialogs'
 import { CutMarksNote } from './CutMarks'
 import { clockTime, RecoveryPanel } from './RecoveryPanel'
@@ -73,7 +71,7 @@ import {
   shortReason,
 } from './machine-state'
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd, type SmallCut } from './run-store'
-import { RunTools } from './RunTools'
+import { RunPassCard } from './RunOperations'
 import { useSettledStatus } from './settled-status'
 import { useRunWorkholding } from './useRunWorkholding'
 import { WorkPositionDialog } from './WorkPositionDialog'
@@ -252,25 +250,6 @@ function LiveProgress(): React.JSX.Element {
   )
 }
 
-/** The overrides beside the programmed feed and speed, which change with the lines (DF906). */
-function LiveOverrides(
-  props: Omit<ComponentProps<typeof OverridesSection>, 'status'>,
-): React.JSX.Element {
-  const settled = useSettledStatus()
-  const programmed = useRun(useShallow((s) => s.status.job?.programmed))
-  const { job, ...rest } = settled
-  return (
-    <OverridesSection
-      status={
-        job === undefined || programmed === undefined
-          ? settled
-          : { ...rest, job: { ...job, programmed } }
-      }
-      {...props}
-    />
-  )
-}
-
 /** `doc` undefined: no project (DF80). */
 export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const { files } = useShell()
@@ -309,7 +288,6 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const showProgress = job !== undefined || (jobId !== undefined && hasProgress && !refused)
   const plan = planId === undefined || doc === undefined ? undefined : doc.plans[planId]
   const units = useRunUnits(doc)
-  const overrideMachine = useMachineOverrideLimits(doc)
   const resumable =
     file === undefined &&
     setupChange === undefined &&
@@ -348,20 +326,11 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
       ? ended.summary
       : undefined
   const workholding = useRunWorkholding()
-  // DF1607: while the setup change waits, what is in the spindle, not what goes in next
-  const changing =
-    workholding !== undefined && setupChange === workholding.setup.id
-      ? setupChangeTools(workholding.plan.dto, workholding.setup.id, status.toolInSpindle)
-      : undefined
-  const waitsForTool = changing?.change === true
-  const toolOut = useRun((s) => s.toolOut)
-  const laser = status.laser?.name ?? ''
   const goToOptions = useGoToOptions()
   const zeroHover = useZeroHover(doc)
   const [workPosition, setWorkPosition] = useState(false)
   // DF1477
   const workPositionKey = useHotkey('workPosition')
-  const feedDownKey = useHotkey('feedDown')
 
   return (
     <>
@@ -483,33 +452,9 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
               )}
             </p>
           ) : null}
-          {/* DF216: the tool in the spindle (the guard's, Q189), its name in bold; DF785: the
-              laser while the tool is out for it */}
-          {workholding?.tool === undefined || !isConnected(status) ? null : toolOut ? (
-            <p className={styles['currentTool']} data-current-tool="">
-              {withToolName(m.currentLaser(runMessages.operations.laser(laser)), laser)}
-            </p>
-          ) : waitsForTool ? (
-            changing?.inSpindle === undefined ? null : (
-              <p className={styles['currentTool']} data-current-tool="">
-                {withToolName(m.currentLaser(changing.inSpindle.name), changing.inSpindle.name)}
-              </p>
-            )
-          ) : (
-            <p className={styles['currentTool']} data-current-tool="">
-              {withToolName(
-                m.currentTool(workholding.tool.tool.name, workholding.tool.n),
-                workholding.tool.tool.name,
-              )}
-              {workholding.tool.stickout > 0
-                ? stickoutMessages.after(
-                    stickoutValue(workholding.tool.stickout, units),
-                    workholding.tool.exact,
-                  )
-                : null}
-            </p>
-          )}
           {showProgress ? <LiveProgress /> : null}
+          {/* DF1674 RS3: the pass's progress right below the plan's */}
+          <RunPassCard doc={doc} />
           {job === undefined && ended && endShown ? <EndNote ended={ended} /> : null}
           {/* DF209: the run the last session finished, read at launch */}
           {job === undefined && !ended && !recovering && status.lastRun?.completed ? (
@@ -640,25 +585,6 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             </>
           ) : null}
         </InspectorGroup>
-
-        {/* DF972: the tools of the chosen plan's setup (a program file has no plan: none) */}
-        {workholding === undefined ? null : (
-          <RunTools
-            plan={workholding.plan}
-            setup={workholding.setup}
-            status={status}
-            units={units}
-          />
-        )}
-
-        {isConnected(status) ? (
-          <LiveOverrides
-            onChange={(c) => a.override(c)}
-            machine={overrideMachine}
-            units={units}
-            feedDownKey={feedDownKey}
-          />
-        ) : null}
 
         {/* DF228 RL8: v0.5 RV2's Machine settings is the dock's last tab (RunDock) */}
       </div>

@@ -31,7 +31,7 @@
    it sits in its place, the safety panels after it. It never moves when they come and go (DF34):
    content added after it leaves a pinned section where it is. Only while it can jog (`data-pinned`,
    `jogPinned`): disabled and pinned it covered Connect (U9) and Home (alpha UXR7) */
-.panel > [data-run-jog][data-pinned] {
+.panel[data-run-panel] > section[data-run-jog][data-pinned] {
   position: sticky;
   bottom: 0;
   z-index: 2;
@@ -53,6 +53,33 @@
   min-height: var(--target-run);
   padding: var(--space-1) var(--space-3);
   border-bottom: 1px solid var(--border);
+}
+
+.alerts {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  max-height: 50%;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+/* the reconnect status stays there as a live region */
+.alerts:not(:has(.alarmPanel)) {
+  padding: 0;
+  border: 0;
+}
+
+/* DF1674 RS3: the navigator's folding sections: its own spacing, no rule between them */
+.panel[data-run-panel] > section[data-collapsible] {
+  margin-block: 0;
+  padding-top: 0;
+}
+
+.panel[data-run-panel] > section[data-collapsible]::before {
+  content: none;
 }
 
 .connectionBar > .sectionTitle {
@@ -171,9 +198,9 @@
   font-size: var(--text-xs);
   line-height: var(--lh-xs);
   font-weight: var(--weight-bold);
-  color: var(--text-muted);
+  color: var(--text);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
 }
 
 .banner {
@@ -1221,6 +1248,12 @@ button.setZero:disabled {
   grid-template-columns: 2.25rem minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--space-2);
+}
+
+.toolListRow[data-of-pass] {
+  border-radius: var(--radius-xs);
+  background: var(--bg-active);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .toolListNumber,
@@ -4136,7 +4169,7 @@ p.endNote {
 }
 
 /* DF228 RL4: the homing header keeps the chip's height whether or not a chip shows (connected) */
-.section[data-run-homing] > .sectionHead {
+.panel > [data-run-homing] > div:first-child {
   min-height: 22px;
 }
 

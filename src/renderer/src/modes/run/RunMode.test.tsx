@@ -207,10 +207,8 @@ describe('Run mode', () => {
     expect(await dock.findByRole('tab', { name: 'Spindle, on' })).toBeInTheDocument()
     t.machine.push({ spindle: 0 })
     expect(await dock.findByRole('tab', { name: 'Spindle' })).toBeInTheDocument()
-    // DF216: the Run group names the current tool in bold
-    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
-    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
-    const line = inspector.querySelector('[data-current-tool]')!
+    // DF216: the current tool in bold, under Tools in the navigator since DF1674
+    const line = t.nav().querySelector('[data-current-tool]')!
     expect(line).toHaveTextContent('Current tool Flat 6 (T1)')
     expect(line.querySelector('strong')).toHaveTextContent('Flat 6')
     t.machine.progress = { done: 5, total: 20, label: `Tool: ${TOOL_OUT_TEXT}` }
@@ -222,7 +220,7 @@ describe('Run mode', () => {
       state: 'Hold:0',
       ...t.machine.job('programPause', { pause: 1 }),
     })
-    const now = () => inspector.querySelector('[data-current-tool]')
+    const now = () => document.querySelector('[data-current-tool]')
     await waitFor(() => expect(now()).toHaveTextContent('Current tool Laser: IR 2 W'))
     expect(now()!.querySelector('strong')).toHaveTextContent('IR 2 W')
     t.machine.push({ state: 'Run', ...t.machine.job('streaming') })

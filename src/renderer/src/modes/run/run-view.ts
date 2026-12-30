@@ -5,6 +5,7 @@
 // status alone.
 // Doc: docs/modes/run-layout.md#run-states-df1674
 import { useEffect, useState } from 'react'
+import { useInspectorMemory, useRememberedGroup } from '../../ui'
 import { activeJob, connectionLost, isConnected } from './machine-state'
 import { useRun } from './run-store'
 import { useSettledStatus, type SettledStatus } from './settled-status'
@@ -147,3 +148,30 @@ export function useLayoutView(): RunView {
 }
 
 export const useRunPanels = (): RunPanels => RUN_PANELS[useLayoutView()]
+
+export interface FoldState {
+  readonly open: boolean
+  readonly locked: boolean
+  readonly onOpenChange: (open: boolean) => void
+}
+
+/**
+ * A folding section: in an `own` state as the user left it, remembered under `key` in the app
+ * settings; else as the state asks, and a click there lasts until the state asks for something
+ * else and is never written, so the user's own arrangement comes back.
+ */
+export function useFold(key: string, fold: Fold, defaultOpen: boolean): FoldState {
+  const memory = useInspectorMemory()
+  const own = useRememberedGroup(key) ?? defaultOpen
+  const [here, setHere] = useState<{ fold: Fold; open: boolean } | undefined>(undefined)
+  if (here !== undefined && here.fold !== fold) setHere(undefined)
+  const chosen = here?.fold === fold ? here.open : undefined
+  return {
+    open: fold === 'own' ? own : fold !== 'locked' && (chosen ?? fold === 'open'),
+    locked: fold === 'locked',
+    onOpenChange: (open) => {
+      if (fold === 'own') memory.setGroup(key, open)
+      else if (fold !== 'locked') setHere({ fold, open })
+    },
+  }
+}

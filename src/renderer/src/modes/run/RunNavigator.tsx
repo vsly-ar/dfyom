@@ -12,6 +12,9 @@
 // control described by its sentence.
 // Without a plan ("No plan (manual control)") it connects with a library machine (DF31). Without a
 // project (DF80) only the machine select shows: manual control. The
+// DF1674 RS3: Tools with the current tool, then the overrides, come after the passes; Overrides,
+// Homing and Jog fold (`useFold`); the alarm, door and lost-connection panels are above the
+// scroller (docs/modes/run-layout.md#left-and-right-df1674). The
 // notice keeps a reserved height and a refused action shows at the end of the panel, so messages
 // never move the controls (DF34). Doc: docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/run.md#machine-frame-and-manual-control-hardening-df31df35, #run-mode-presentation-df46,
@@ -42,14 +45,13 @@ import {
   ConfirmDialog,
   ErrorMessage,
   Info,
-  InfoSlot,
+  InspectorGroup,
   LabelInfo,
   Menu,
   Tooltip,
   Select,
   StatusChip,
-  useInfoSlotHost,
-  type ActiveView,
+  revealInInspector,
 } from '../../ui'
 import { AlarmPanel, DoorPanel, LostConnectionWarning, ReconnectStatus } from './AlarmPanel'
 import { WorkOffsetNotice } from './WorkOffsetNotice'
@@ -84,7 +86,10 @@ import { LaserConnectionNotices } from './LaserHead'
 import { SerialPicker, SettingsWarning } from './SerialPicker'
 import { ConnectionLibraryDiffers } from './ConnectionLibraryDiffers'
 import { RunOperations } from './RunOperations'
+import { RunOverrides } from './RunOverrides'
 import { RunReset } from './RunReset'
+import { SetupTools } from './RunTools'
+import { useFold } from './run-view'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { isSimulating } from './Simulation'
@@ -100,37 +105,22 @@ const parseScale = (v: string): TimeScale => (v === 'max' ? 'max' : Number(v))
 
 /**
  * A navigator section. DF228 RL4: every Run section header has one anatomy (docs/modes/run-layout.md#2-homing-in-two-rows):
- * the title, then at its end an optional state chip, the section's plain (i) (a Tab stop, its text
- * also the section's description) and an optional menu.
+ * the title, then at its end the section's plain (i) (a Tab stop, its text also the section's
+ * description). The sections that fold are `InspectorGroup`s (DF1674).
  */
-export function Section({
+function Section({
   title,
-  menu,
-  chip,
   info,
-  active,
-  infoId: activeId,
   children,
   ...rest
 }: {
   title: string
-  /** A menu button at the title's end (DF128 GT2: the jog section's "Go to…"). */
-  menu?: React.ReactNode
-  /** DF228 RL4: a state chip in the header ("Homed"). */
-  chip?: React.ReactNode
   /** DF228 RL3/RL4: the section's explanation behind its plain (i); DF229 HL4: a help tip. */
   info?: TipContent
-  /**
-   * DF228 RL5: the (i)'s views: an active (i) whose inline views open under the header
-   * (docs/conventions/info-tips.md#active-i); `infoId` keeps its remembered view.
-   */
-  active?: readonly ActiveView[] | undefined
-  infoId?: string | undefined
   children: React.ReactNode
 } & { readonly [data: `data-${string}`]: string | undefined }): React.JSX.Element {
   const id = useId()
   const infoId = useId()
-  const host = useInfoSlotHost()
   const heading = (
     <h3 id={id} className={styles['sectionTitle']}>
       {title}
@@ -143,32 +133,16 @@ export function Section({
       aria-labelledby={id}
       aria-describedby={info === undefined ? undefined : infoId}
     >
-      {menu === undefined && info === undefined && chip === undefined ? (
-        heading
-      ) : (
-        <div className={styles['sectionHead']}>
-          {heading}
+      <div className={styles['sectionHead']}>
+        {heading}
+        {info === undefined ? null : (
           <span className={styles['sectionEnd']}>
-            {chip}
-            {info === undefined ? null : (
-              <InfoSlot value={host.el}>
-                <Info
-                  id={infoId}
-                  label={runMessages.about(title)}
-                  align="end"
-                  testId="section-info"
-                  active={active}
-                  infoId={activeId}
-                >
-                  {info}
-                </Info>
-              </InfoSlot>
-            )}
-            {menu}
+            <Info id={infoId} label={runMessages.about(title)} align="end" testId="section-info">
+              {info}
+            </Info>
           </span>
-        </div>
-      )}
-      {active === undefined ? null : host.slot}
+        )}
+      </div>
       {children}
     </section>
   )
@@ -369,8 +343,14 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   useEffect(() => {
     if (!homingFocus) return
     const section = panelRef.current?.querySelector('[data-run-homing]')
-    section?.scrollIntoView?.({ block: 'nearest' })
-    section?.querySelector<HTMLElement>('[data-run-target] button:enabled')?.focus()
+    const show = () => {
+      revealInInspector(section)
+      section?.scrollIntoView?.({ block: 'nearest' })
+      section?.querySelector<HTMLElement>('[data-run-target] button:enabled')?.focus()
+    }
+    // folded by the user: unfolding renders, which an effect may not
+    if (section?.querySelector('[hidden] [data-run-target]') == null) show()
+    else queueMicrotask(show)
     store.getState().showHoming(false)
   }, [homingFocus, store])
   // alpha UXR7: homing is the next step once connected (or after a lost position): in view
@@ -491,6 +471,10 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const units = useRunUnits(doc)
   // DF228 RL5: the Homing section's active (i): the homing cycle and the corner in the 3D view
   const homingViews = useHomingViews(doc)
+  // DF1674 RS3: not homed, Homing is open (the next step); else as the user left each section
+  const homingFold = useFold('run.homing', homingNext ? 'open' : 'own', true)
+  const jogFold = useFold('run.jog', 'own', true)
+  const overridesFold = useFold('run.overrides', 'own', true)
   const busy = (name: string) => pending.includes(name)
   // DF227 SM1: simulation mode is the virtual machine (docs/modes/run-simulation.md#ui-sketch)
   const simulating = connected && isSimulating(status)
@@ -565,8 +549,29 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         ) : null}
         <RunReset />
       </div>
+      {/* DF1674 RS3: what must be seen at once is above the scroller, by the live status: no fold,
+          no scroll position and no layout state hides it */}
+      <div className={styles['alerts']} data-run-alerts="">
+        {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users);
+          DF344: not GRBL's start-up lock, which the badge and the Homing section say already */}
+        {needsHoming(status) ? null : (
+          <AlarmPanel
+            status={status}
+            backOff={{
+              distance: backOffMm,
+              units,
+              busy: busy('run.machine.backOff'),
+              onBackOff: () => void a.backOff(backOffMm),
+            }}
+          />
+        )}
+        <DoorPanel status={status} />
+        <LostConnectionWarning status={status} />
+        <ReconnectStatus status={status} onStop={() => void a.reconnect('cancel')} />
+      </div>
       <div
         className={styles['panel']}
+        data-run-panel=""
         ref={(el) => {
           panelRef.current = el
           pinJog(el)
@@ -853,17 +858,28 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             ) : null}
             {manual ? <RunNewMachine units={units} disabled={connected} /> : null}
             {/* DF226 RO2–RO5, DF228 RL3: the card and the list (before a run: the plan's) */}
-            <RunOperations doc={doc} planId={manual ? undefined : chosen} setupId={setupChosen} />
+            <RunOperations
+              doc={doc}
+              planId={manual ? undefined : chosen}
+              setupId={setupChosen}
+              part="list"
+            />
           </Section>
         )}
+
+        <SetupTools units={units} />
+
+        {connected ? <RunOverrides doc={doc} fold={overridesFold} /> : null}
 
         <ReasonChip reasons={reasons} next={next} />
 
         {/* DF228 RL4: compact homing (docs/modes/run-layout.md#2-homing-in-two-rows): the homed state
           as the header's chip, one row of 28 px buttons, every explanation behind the (i) */}
-        <Section
+        <InspectorGroup
           title={m.homing}
-          chip={
+          collapsible
+          {...homingFold}
+          meta={
             connected ? (
               <StatusChip
                 tone={status.homed && status.positionUnverified !== true ? 'success' : 'warning'}
@@ -883,8 +899,9 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
                 ? { ...runTips.homing, why: m.info.homingAxes }
                 : runTips.homing
           }
-          active={homingViews}
-          infoId={RUN_INFO.homing}
+          infoLabel={runMessages.about(m.homing)}
+          views={homingViews}
+          viewsId={RUN_INFO.homing}
           data-run-homing=""
         >
           <div className={styles['buttons']} data-keep-info="" data-run-target="">
@@ -1009,17 +1026,20 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
               void a.home(homeAxis === undefined ? {} : { axis: homeAxis })
             }}
           />
-        </Section>
+        </InspectorGroup>
 
         {/* DF895: pinned to the panel's bottom edge while the sections above scroll (Run.module.css
           [data-run-jog]), so the pad shows whole in a short window; only while it can jog (U9,
           alpha UXR7): disabled, it covered Connect, and Home right after connecting */}
-        <Section
+        <InspectorGroup
           title={m.jog}
+          collapsible
+          {...jogFold}
           info={runTips.jog}
+          infoLabel={runMessages.about(m.jog)}
           data-run-jog=""
-          data-pinned={jogPinned(status) ? '' : undefined}
-          menu={
+          data-pinned={jogFold.open && jogPinned(status) ? '' : undefined}
+          actions={
             <JogMenu
               gate={goToOpenGate(status, goToOptions)}
               onGoTo={(opener) => a.openGoTo({ frame: 'work', axis: 'x', opener })}
@@ -1036,31 +1056,15 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             reasonShown={false}
             hintShown={false}
           />
-        </Section>
+        </InspectorGroup>
 
-        {/* at the end: an alarm, a lost connection or a refusal never moves the controls (DF34) */}
-        {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users);
-          DF344: not GRBL's start-up lock, which the badge and the Homing section say already */}
-        {needsHoming(status) ? null : (
-          <AlarmPanel
-            status={status}
-            backOff={{
-              distance: backOffMm,
-              units,
-              busy: busy('run.machine.backOff'),
-              onBackOff: () => void a.backOff(backOffMm),
-            }}
-          />
-        )}
-        <DoorPanel status={status} />
+        {/* at the end: a refusal never moves the controls (DF34) */}
         <WorkOffsetNotice
           status={status}
           units={units}
           busy={busy('run.workOffset.clear')}
           onClear={() => void a.clearWorkOffset()}
         />
-        <LostConnectionWarning status={status} />
-        <ReconnectStatus status={status} onStop={() => void a.reconnect('cancel')} />
         {actionError ? (
           <ErrorMessage
             error={actionError}

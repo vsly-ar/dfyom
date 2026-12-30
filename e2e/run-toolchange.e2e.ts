@@ -162,7 +162,7 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await jogToStart(page)
     await zeroXyz(page)
     // DF972: the setup's tools, closed with their number, then each with the program's stickout
-    const tools = inspector.getByRole('region', { name: 'Tools' })
+    const tools = navigator.getByRole('region', { name: 'Tools' })
     const toggle = tools.getByRole('button', { name: /^Tools/ })
     await expect(toggle).toHaveText(/^Tools\s*· 2$/)
     await expect(tools.getByRole('listitem')).toHaveCount(0)

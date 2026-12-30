@@ -23,9 +23,11 @@
 // chosen setup's operations from the plan (label, tool, the toolpath's estimated time), all
 // pending, without a card; a loaded gCode file shows its operations (`fileOperations`, computed
 // in the file worker when the file loads, DF93).
+// DF1674 RS3: the card is in the inspector's Run group (`RunPassCard`), the list in the navigator,
+// as tall as the navigator has room (docs/modes/run-layout.md#left-and-right-df1674).
 // Doc: docs/modes/run-operations.md#ui-sketch, #implementation-ro2, #implementation-ro3,
 // #implementation-ro4, #implementation-ro5; docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -37,6 +39,7 @@ import type { RunProgram, RunStatus } from '../../../../core/run/service'
 import type { OperationRecord, RecordEntry } from '../../../../core/run/operation-record'
 import { runMessages } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
+import { RUN_PANEL_ATTR } from '../../shell/app-hotkeys'
 import {
   Button,
   ContextMenu,
@@ -53,10 +56,10 @@ import {
 } from '../../ui'
 import { useDwell, PHRASE_DWELL_MS } from './GcodePanel'
 import { useRunPlan } from './run-plan'
-import { resumePoints, withoutIdle } from './plan-info'
+import { resumePoints, runSetup, withoutIdle } from './plan-info'
 import { useChangedOperations } from './use-changed-operations'
 import { usePointToolpaths } from './use-point-toolpaths'
-import { PREVIEW_JOB, useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
+import { NO_PLAN, PREVIEW_JOB, useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
 import { withToolName } from './ToolName'
 import styles from './Run.module.css'
 
@@ -130,7 +133,11 @@ export interface RunOperationsProps {
   readonly planId?: string | undefined
   /** The setup whose program runs (the navigator's choice, resolved). */
   readonly setupId?: string | undefined
+  /** DF1674 RS3: the navigator shows the list, the inspector's Run group the card. */
+  readonly part?: OperationsPart | undefined
 }
+
+type OperationsPart = 'all' | 'list' | 'card'
 
 /**
  * Whether the current or last job's program is the one to show: a running job always is; after
@@ -166,6 +173,7 @@ export function RunOperations({
   doc,
   planId,
   setupId,
+  part = 'all',
 }: RunOperationsProps): React.JSX.Element | null {
   const load = useRunProgram()
   const job = useRun((s) => s.status.job)
@@ -197,8 +205,8 @@ export function RunOperations({
   const previewFocus = useRun((s) => s.focusedOperation?.jobId === PREVIEW_JOB)
   const previewShown = !runShown && preview.length >= 2
   useEffect(() => {
-    if (previewFocus && !previewShown) store.getState().focusOperation(undefined)
-  }, [previewFocus, previewShown, store])
+    if (part !== 'card' && previewFocus && !previewShown) store.getState().focusOperation(undefined)
+  }, [part, previewFocus, previewShown, store])
   if (runShown && program !== undefined && ops !== undefined) {
     const live = job !== undefined && job.jobId === program.jobId ? job : undefined
     return (
@@ -210,6 +218,7 @@ export function RunOperations({
         ended={ended?.jobId === program.jobId ? ended : undefined}
         lastLine={last?.jobId === program.jobId ? last.line : undefined}
         changed={changed}
+        part={part}
       />
     )
   }
@@ -220,6 +229,7 @@ export function RunOperations({
     (job.plan !== undefined
       ? job.plan.planId === planId && (setupId === undefined || job.plan.setupId === setupId)
       : job.file !== undefined && job.file.path === filePath)
+  if (part === 'card' && !ownJob) return null
   // DF247: once the job's executing line is known, the card never says "Up next": it names the
   // plan operation at that line (the program's first lines) until the program's rows arrive
   const executing = ownJob && job?.jobId === program?.jobId ? job?.executing : undefined
@@ -234,6 +244,25 @@ export function RunOperations({
       started={executing !== undefined}
       at={at}
       plan={plan}
+      part={part}
+    />
+  )
+}
+
+/**
+ * DF1674 RS3: the pass's progress right below the plan's, in the inspector's Run group. It is
+ * there from the run's start; the navigator's list keeps the mark of the running pass.
+ */
+export function RunPassCard({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element | null {
+  const planId = useRun((s) => (s.planId === NO_PLAN ? undefined : s.planId))
+  const setupId = useRun((s) => s.setupId)
+  const plan = useRunPlan(planId === undefined ? undefined : doc?.plans[planId])
+  return (
+    <RunOperations
+      doc={doc}
+      planId={plan === undefined ? undefined : planId}
+      setupId={plan === undefined ? undefined : runSetup(plan, setupId).id}
+      part="card"
     />
   )
 }
@@ -306,6 +335,7 @@ export interface RunOperationsViewProps {
   lastLine: number | undefined
   /** DF1629: finished operations the plan cuts otherwise now: not done. */
   changed?: ReadonlySet<string> | undefined
+  part?: OperationsPart | undefined
 }
 
 /**
@@ -413,6 +443,7 @@ export function RunOperationsView({
   ended,
   lastLine,
   changed,
+  part = 'all',
 }: RunOperationsViewProps): React.JSX.Element {
   const store = useRunStore()
   const focus = useRun((s) => s.focusedOperation)
@@ -484,52 +515,60 @@ export function RunOperationsView({
       <p id={hintId} className={styles['srOnly']}>
         {plan ? m.rowHint : m.rowHintFile}
       </p>
-      <OperationCard
-        program={program}
-        model={card}
-        focused={card.op !== undefined && focusedIndex === card.op.index}
-        hintId={hintId}
-        onChoose={card.op === undefined ? undefined : () => choose(card.op!)}
-      />
-      <OperationList rows={rows} current={at}>
-        {(r) => {
-          const { status, op: o } = r
-          const entry =
-            resumable &&
-            r.entry !== undefined &&
-            (status === 'stopped' || status === 'completedStopped') &&
-            (r.entry.stopLine !== undefined || plan)
-              ? r.entry
-              : undefined
-          const button = (
-            <OperationRow
-              row={r}
-              pressed={o !== undefined && focusedIndex === o.index}
-              hintId={o === undefined ? undefined : hintId}
-              // an operation this program does not stream has no lines to show
-              onChoose={o === undefined ? undefined : () => choose(o)}
-            />
-          )
-          if (entry === undefined) return <li key={r.key}>{button}</li>
-          const fromStop = entry.stopLine !== undefined
-          const resume = () => store.getState().openStopResume(entry)
-          const name = fromStop ? m.resumeStopped : m.resumeStart
-          return (
-            <li key={r.key} className={styles['opRowWith']} data-row-menu="">
-              <RowContextMenu label={m.menu(r.label)} items={[{ label: name, onSelect: resume }]}>
-                {button}
-              </RowContextMenu>
-              <IconButton
-                label={fromStop ? m.resumeStoppedTip(r.label) : m.resumeStartTip(r.label)}
-                icon={<Icon name="run" />}
-                data-resume-stopped={fromStop ? '' : undefined}
-                data-resume-start={fromStop ? undefined : ''}
-                onClick={resume}
+      {part === 'list' ? null : (
+        <OperationCard
+          program={program}
+          model={card}
+          focused={card.op !== undefined && focusedIndex === card.op.index}
+          hintId={hintId}
+          onChoose={card.op === undefined ? undefined : () => choose(card.op!)}
+        />
+      )}
+      {part === 'card' ? null : (
+        <OperationList
+          rows={rows}
+          current={at}
+          chosen={rows.find((r) => r.op !== undefined && r.op.index === focusedIndex)}
+        >
+          {(r) => {
+            const { status, op: o } = r
+            const entry =
+              resumable &&
+              r.entry !== undefined &&
+              (status === 'stopped' || status === 'completedStopped') &&
+              (r.entry.stopLine !== undefined || plan)
+                ? r.entry
+                : undefined
+            const button = (
+              <OperationRow
+                row={r}
+                pressed={o !== undefined && focusedIndex === o.index}
+                hintId={o === undefined ? undefined : hintId}
+                // an operation this program does not stream has no lines to show
+                onChoose={o === undefined ? undefined : () => choose(o)}
               />
-            </li>
-          )
-        }}
-      </OperationList>
+            )
+            if (entry === undefined) return <li key={r.key}>{button}</li>
+            const fromStop = entry.stopLine !== undefined
+            const resume = () => store.getState().openStopResume(entry)
+            const name = fromStop ? m.resumeStopped : m.resumeStart
+            return (
+              <li key={r.key} className={styles['opRowWith']} data-row-menu="">
+                <RowContextMenu label={m.menu(r.label)} items={[{ label: name, onSelect: resume }]}>
+                  {button}
+                </RowContextMenu>
+                <IconButton
+                  label={fromStop ? m.resumeStoppedTip(r.label) : m.resumeStartTip(r.label)}
+                  icon={<Icon name="run" />}
+                  data-resume-stopped={fromStop ? '' : undefined}
+                  data-resume-start={fromStop ? undefined : ''}
+                  onClick={resume}
+                />
+              </li>
+            )
+          }}
+        </OperationList>
+      )}
     </div>
   )
 }
@@ -545,6 +584,7 @@ function PreviewView({
   started,
   at,
   plan,
+  part,
 }: {
   rows: readonly Row[]
   reserveCard: boolean
@@ -554,6 +594,7 @@ function PreviewView({
   at: string | undefined
   /** The plan whose operations these are; undefined: a file's. */
   plan: PlanDTO | undefined
+  part: OperationsPart
 }): React.JSX.Element {
   const { bridge } = useShell()
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
@@ -585,7 +626,7 @@ function PreviewView({
       <p id={hintId} className={styles['srOnly']}>
         {plan === undefined ? m.rowHintFile : m.rowHintPreview}
       </p>
-      {reserveCard ? (
+      {reserveCard && part !== 'list' ? (
         <OperationCard
           program={undefined}
           model={
@@ -614,69 +655,194 @@ function PreviewView({
           onChoose={undefined}
         />
       ) : null}
-      <OperationList rows={rows} current={-1}>
-        {(r) => {
-          const button = (
-            <OperationRow
-              row={r}
-              pressed={r.preview?.id !== undefined && focusedId === r.preview.id}
-              hintId={hintId}
-              onChoose={() => choose(r)}
-            />
-          )
-          // not once the run of these operations has started
-          const items =
-            plan === undefined || reserveCard || r.preview?.id === undefined
-              ? []
-              : cutPassItems(plan, r.preview.id, r.passId, (edit) => void mark(edit))
-          if (items.length === 0) return <li key={r.key}>{button}</li>
-          return (
-            <li key={r.key} data-row-menu="">
-              <RowContextMenu label={m.menu(r.label)} items={items}>
-                {button}
-              </RowContextMenu>
-            </li>
-          )
-        }}
-      </OperationList>
+      {part === 'card' ? null : (
+        <OperationList
+          rows={rows}
+          current={-1}
+          chosen={
+            focusedId === undefined ? undefined : rows.find((r) => r.preview?.id === focusedId)
+          }
+        >
+          {(r) => {
+            const button = (
+              <OperationRow
+                row={r}
+                pressed={r.preview?.id !== undefined && focusedId === r.preview.id}
+                hintId={hintId}
+                onChoose={() => choose(r)}
+              />
+            )
+            // not once the run of these operations has started
+            const items =
+              plan === undefined || reserveCard || r.preview?.id === undefined
+                ? []
+                : cutPassItems(plan, r.preview.id, r.passId, (edit) => void mark(edit))
+            if (items.length === 0) return <li key={r.key}>{button}</li>
+            return (
+              <li key={r.key} data-row-menu="">
+                <RowContextMenu label={m.menu(r.label)} items={items}>
+                  {button}
+                </RowContextMenu>
+              </li>
+            )
+          }}
+        </OperationList>
+      )}
       {error === undefined ? null : <ErrorMessage error={error} title={m.markFailed} />}
     </div>
   )
 }
 
+/** DF1674 RS3: this long after the user scrolled the list, it doesn't follow the run. */
+const OWN_SCROLL_MS = 10_000
+
 /**
- * RL3: the list as a viewport of up to `VIEWPORT_ROWS` rows (its height fixed by the row count,
- * which changes only with the plan, the setup or the record), scrolled inside itself to keep the
+ * DF1674 RS3: the height a list of more than `VIEWPORT_ROWS` rows gets: what the navigator's panel
+ * has left, at least five rows, at most all of them (then without "Show all"). What comes after
+ * the Jog section (a refusal) doesn't count, so a message never moves the jog pad (DF34).
+ */
+export function listRoom(m: {
+  /** The panel's inner height. */
+  panel: number
+  /** The sections up to Jog with their gaps and the padding, without the list and its button. */
+  rest: number
+  /** The button with its gap. */
+  button: number
+  rows: number
+  row: number
+}): { height: number; all: boolean } {
+  const content = m.rows * m.row
+  const free = Math.floor(m.panel - m.rest)
+  if (content <= free) return { height: content, all: true }
+  return { height: Math.max(VIEWPORT_ROWS * m.row, free - m.button), all: false }
+}
+
+/** Keeps the list's height at `listRoom`; undefined where there is no panel (or no layout). */
+function useListRoom(
+  ref: React.RefObject<HTMLOListElement | null>,
+  button: React.RefObject<HTMLSpanElement | null>,
+  viewport: boolean,
+  rows: number,
+): { height: number; all: boolean } | undefined {
+  const [room, setRoom] = useState<{ height: number; all: boolean } | undefined>(undefined)
+  useLayoutEffect(() => {
+    const list = ref.current
+    const panel = list?.closest<HTMLElement>(`[${RUN_PANEL_ATTR}]`)
+    if (!viewport || list == null || panel == null || typeof ResizeObserver === 'undefined') return
+    const counted = (): HTMLElement[] => {
+      const all = [...panel.children] as HTMLElement[]
+      const jog = all.findIndex((c) => c.hasAttribute('data-run-jog'))
+      return all.slice(0, jog < 0 ? undefined : jog + 1)
+    }
+    const measure = () => {
+      const last = list.lastElementChild as HTMLElement | null
+      if (panel.clientHeight === 0 || last === null) return
+      const css = getComputedStyle(panel)
+      const px = (v: string) => Number.parseFloat(v) || 0
+      const shown = counted().filter((c) => c.offsetHeight > 0)
+      const gap = px(css.rowGap)
+      const margins = shown.reduce((a, c) => {
+        const own = getComputedStyle(c)
+        return a + px(own.marginTop) + px(own.marginBottom)
+      }, 0)
+      const buttonHeight = button.current?.offsetHeight ?? 0
+      const listGap = px(getComputedStyle(list.parentElement!).rowGap)
+      const next = listRoom({
+        panel: panel.clientHeight,
+        rest:
+          shown.reduce((a, c) => a + c.offsetHeight, 0) +
+          margins +
+          gap * Math.max(0, shown.length - 1) +
+          px(css.paddingTop) +
+          px(css.paddingBottom) -
+          list.offsetHeight -
+          (buttonHeight === 0 ? 0 : buttonHeight + listGap),
+        button: SHOW_ALL_PX + listGap,
+        rows,
+        row: (last.offsetTop + last.offsetHeight) / rows,
+      })
+      setRoom((r) => (r?.height === next.height && r.all === next.all ? r : next))
+    }
+    const ro = new ResizeObserver(measure)
+    const observe = () => {
+      ro.disconnect()
+      ro.observe(panel)
+      counted().forEach((c) => ro.observe(c))
+    }
+    // a notice or a section comes or goes
+    const children = new MutationObserver(observe)
+    children.observe(panel, { childList: true })
+    observe()
+    return () => {
+      ro.disconnect()
+      children.disconnect()
+    }
+  }, [ref, button, viewport, rows])
+  return viewport ? room : undefined
+}
+
+/** "Show all" (`Button` size sm). */
+const SHOW_ALL_PX = 24
+
+/**
+ * RL3: the list as a viewport of at least `VIEWPORT_ROWS` rows (DF1674: more where the navigator
+ * has room, `useListRoom`), scrolled inside itself to keep the
  * `current` row in view with one row before it; "Show all" lets it grow to every row.
  */
 function OperationList({
   rows,
   current,
+  chosen,
   children,
 }: {
   rows: readonly Row[]
   current: number
+  /** The row whose toolpath is shown alone: its tool stays marked in Tools. */
+  chosen: Row | undefined
   children: (row: Row) => React.ReactNode
 }): React.JSX.Element {
   const listId = useId()
   const ref = useRef<HTMLOListElement>(null)
+  const buttonRef = useRef<HTMLSpanElement>(null)
+  const store = useRunStore()
   const [all, setAll] = useState(false)
   const reduced = useReducedMotion()
   const scrolls = rows.length > VIEWPORT_ROWS
   const viewport = scrolls && !all
+  const room = useListRoom(ref, buttonRef, viewport, rows.length)
   const target = rows[current]?.key
+  const scrolledAt = useRef(Number.NEGATIVE_INFINITY)
   useEffect(() => {
-    const list = ref.current
-    if (!viewport || list === null || target === undefined) return
-    const items = [...list.children] as HTMLElement[]
-    const i = rows.findIndex((r) => r.key === target)
-    const anchor = items[Math.max(0, i - 1)]
-    if (anchor === undefined || typeof list.scrollTo !== 'function') return
-    // inside the list only: the navigator itself never scrolls for it
-    list.scrollTo({ top: anchor.offsetTop, behavior: reduced ? 'instant' : 'smooth' })
+    if (!viewport || target === undefined) return
+    const show = () => {
+      const list = ref.current
+      if (list === null) return
+      const items = [...list.children] as HTMLElement[]
+      const i = rows.findIndex((r) => r.key === target)
+      const anchor = items[Math.max(0, i - 1)]
+      if (anchor === undefined || typeof list.scrollTo !== 'function') return
+      // inside the list only: the navigator itself never scrolls for it
+      list.scrollTo({ top: anchor.offsetTop, behavior: reduced ? 'instant' : 'smooth' })
+    }
+    const wait = scrolledAt.current + OWN_SCROLL_MS - Date.now()
+    if (wait <= 0) return show()
+    const t = setTimeout(show, wait)
+    return () => clearTimeout(t)
     // the rows' keys are stable; a new target or the viewport coming back moves it
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, viewport, reduced])
+  const chosenTool = chosen?.tool?.n
+  useEffect(() => {
+    store.getState().setPassTool({ chosen: chosenTool })
+    return () => store.getState().setPassTool({ chosen: undefined, hover: undefined })
+  }, [store, chosenTool])
+  const mark = (target: EventTarget | null) => {
+    const i = [...(ref.current?.children ?? [])].findIndex((li) => li.contains(target as Node))
+    store.getState().setPassTool({ hover: rows[i]?.tool?.n })
+  }
+  const own = () => {
+    scrolledAt.current = Date.now()
+  }
   return (
     <>
       <ol
@@ -686,20 +852,29 @@ function OperationList({
         aria-label={rows.some(isPassRow) ? m.passList : m.list}
         // a scrolling viewport; its rows are buttons, so Tab reaches the ones past its fold
         data-viewport={viewport ? '' : undefined}
+        style={room === undefined ? undefined : { height: room.height }}
+        onPointerOver={(e) => mark(e.target)}
+        onPointerLeave={() => mark(null)}
+        onFocus={(e) => mark(e.target)}
+        onBlur={() => mark(null)}
+        onWheel={own}
+        onPointerDown={own}
+        onKeyDown={own}
       >
         {rows.map((r) => children(r))}
       </ol>
-      {scrolls ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          className={styles['opShowAll']}
-          aria-expanded={all}
-          aria-controls={listId}
-          onClick={() => setAll(!all)}
-        >
-          {all ? m.showFewer : m.showAll(rows.length)}
-        </Button>
+      {scrolls && !(room?.all === true) ? (
+        <span ref={buttonRef} className={styles['opShowAll']}>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={all}
+            aria-controls={listId}
+            onClick={() => setAll(!all)}
+          >
+            {all ? m.showFewer : m.showAll(rows.length)}
+          </Button>
+        </span>
       ) : null}
     </>
   )

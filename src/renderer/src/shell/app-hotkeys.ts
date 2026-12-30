@@ -40,6 +40,7 @@ import type { RunStore } from '../modes/run/run-store'
 import { MODAL_ATTR } from '../ui/ApplyButton/ApplyScope'
 import { JOG_OVERLAY_ATTR } from '../ui/Dialog/modal-stack'
 import { dialogArmed } from '../ui/Dialog/primary-key'
+import { revealInInspector } from '../ui/InspectorGroup/memory'
 import type { PendingStore } from '../state/pending'
 import type { SettingsStore } from '../state/settings'
 import type { UiStore } from '../state/ui-store'
@@ -131,6 +132,18 @@ function findOutsideDialogs<T extends HTMLElement>(selector: string): T | undefi
   )
 }
 
+/** DF1674: marks the Run navigator's scrolling panel, whose sections fold. */
+export const RUN_PANEL_ATTR = 'data-run-panel'
+
+/** The first match in a folded section of Run's navigator: there, only not shown. */
+function findFolded<T extends HTMLElement>(selector: string): T | undefined {
+  return [...document.querySelectorAll<T>(`[${RUN_PANEL_ATTR}] ${selector}`)].find((b) => {
+    const hidden = b.closest('[hidden]')
+    // (in another mode the whole panel is hidden)
+    return hidden?.parentElement?.closest(`[${RUN_PANEL_ATTR}]`) != null
+  })
+}
+
 /** Why a disabled button is disabled: the text of its `aria-describedby`, else a fallback. */
 export function buttonReason(button: HTMLElement): string {
   const ids = (button.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
@@ -187,7 +200,7 @@ export function stopFromKey(ctx: HotkeyContext): void {
 function padPart(selector: string): HTMLElement | undefined {
   const within = overlay() ?? topModal()
   return within === undefined
-    ? findOutsideDialogs<HTMLElement>(selector)
+    ? (findOutsideDialogs<HTMLElement>(selector) ?? findFolded<HTMLElement>(selector))
     : (within.querySelector<HTMLElement>(selector) ?? undefined)
 }
 
@@ -251,6 +264,8 @@ function padAction(ctx: HotkeyContext, id: HotkeyId): boolean {
   const steps = padPart('[data-jog-steps]')
   if (steps === undefined) return false
   if (id === CUSTOM) {
+    // its field may open: a folded Jog section unfolds
+    revealInInspector(steps)
     const custom = customStepActions.get(steps)
     const name = custom?.choose()
     // no custom step yet: straight to its field
@@ -351,8 +366,8 @@ const SHOW_WAIT_FRAMES = 10
 /**
  * A Run action's key: behind a modal dialog only what that dialog shows itself acts
  * (`dialogAction`, and the keys of its jog pad); else its button is pressed. Where the button is not
- * shown, its panel is shown first: the inspector (Start, Set work position, the axes' zeros, Feed
- * −10 %), the dock's Probing tab (Set X/Y zero, Check alignment), the jog overlay (Go to work zero,
+ * shown, its panel is shown first: the inspector (Start, Set work position, the axes' zeros), the
+ * navigator (Home, Feed −10 %), the dock's Probing tab (Set X/Y zero, Check alignment), the jog overlay (Go to work zero,
  * Probe Z, the jog pad's keys).
  */
 export function runAction(ctx: HotkeyContext, key: HotkeyId): void {
@@ -364,9 +379,15 @@ export function runAction(ctx: HotkeyContext, key: HotkeyId): void {
   const id = key === 'probeStart' ? 'probeZ' : key
   const button = findHotkeyButton(id)
   if (button !== undefined) return press(ctx, id, button)
-  // (Home's navigator button is always there)
-  if (id === 'start' || id === 'workPosition' || id === 'feedDown' || IN_DIALOG.includes(id))
+  // DF1674: in a folded section: unfolded first; one that may not act says why, still folded
+  const folded = findFolded<HTMLButtonElement>(`button[${HOTKEY_ATTR}="${id}"]`)
+  if (folded !== undefined) {
+    if (!folded.disabled) revealInInspector(folded)
+    return press(ctx, id, folded)
+  }
+  if (id === 'start' || id === 'workPosition' || IN_DIALOG.includes(id))
     ctx.ui.getState().showInspector()
+  else if (id === 'feedDown' || id === 'home') ctx.ui.getState().showNavigator()
   else if (id === 'xyZero' || id === 'checkAlign') ctx.run.getState().showProbing()
   else if (isPad || id === 'goToZero' || id === 'probeZ') ctx.ui.getState().setJogOverlayOpen(true)
   else return notify(ctx, id, m.notShown)

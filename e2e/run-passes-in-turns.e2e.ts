@@ -178,7 +178,7 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   const list = navigator.getByRole('list', { name: 'Passes' })
-  const card = navigator.getByRole('region', { name: 'Current operation' })
+  const card = page.getByRole('region', { name: 'Current operation' })
   const cardText = async () => {
     await continueWait()
     return (await card.textContent().catch(() => '')) ?? ''

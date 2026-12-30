@@ -194,6 +194,13 @@ export function AppShell(): React.JSX.Element {
     expandedFor.current = inspectorRequest
     if (wide && inspector.current?.isCollapsed()) inspector.current.resize(sizeOf('inspector'))
   }, [inspectorRequest, wide, inspector, sizeOf])
+  const navigatorRequest = useUi((s) => s.navigatorRequest)
+  const navigatorFor = useRef(navigatorRequest)
+  useEffect(() => {
+    if (navigatorRequest === navigatorFor.current) return
+    navigatorFor.current = navigatorRequest
+    if (navigator.current?.isCollapsed()) navigator.current.resize(sizeOf('navigator'))
+  }, [navigatorRequest, navigator, sizeOf])
 
   const onMode = (next: AppMode) => switchMode(next)
   // Enter in a field, Cmd/Ctrl+Enter, Edit → Apply changes and the button (apply.md#ui)
