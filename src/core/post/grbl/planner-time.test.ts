@@ -149,7 +149,9 @@ describe('planner-time harness', () => {
         expect(t.plannerSeconds / model - 1, g.name).toBeGreaterThan(-0.005)
         expect(t.plannerSeconds / model - 1, g.name).toBeLessThan(0.06)
       }
-      const pct = (v: number) => (flat === 0 ? '-' : `${(v * 100).toFixed(1)}`).padStart(7)
+      // no "-0.0": the sign of a rounded zero is the order of the sums (1e-14 s), not a time
+      const percent = (v: number) => (v * 100).toFixed(1).replace(/^-0\.0$/, '0.0')
+      const pct = (v: number) => (flat === 0 ? '-' : percent(v)).padStart(7)
       rows.push(
         [
           g.name.padEnd(45),
@@ -160,10 +162,7 @@ describe('planner-time harness', () => {
           pct(t.plannerSeconds / flat - 1),
           String(t.xyCorners).padStart(7),
           model.toFixed(1).padStart(8),
-          (t.plannerSeconds === 0
-            ? '-'
-            : `${((t.plannerSeconds / model - 1) * 100).toFixed(1)}`
-          ).padStart(8),
+          (t.plannerSeconds === 0 ? '-' : percent(t.plannerSeconds / model - 1)).padStart(8),
         ].join(' '),
       )
     }

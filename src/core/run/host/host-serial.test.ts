@@ -270,6 +270,39 @@ describe('machine host: serial target (loopback)', () => {
     expect(edge.unwrapErr().frames[0]?.data).toMatchObject({ axis: 'x', atEdge: true, max: 0 })
   })
 
+  it('a jog without an answer fails alone; homed, G54 and the position stand (DF1660)', async () => {
+    const h = harness({ emulator: { workOffset: [-312.5, -201, -61.25] } })
+    expectOk(await h.connect())
+    expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
+    const port = h.ports.opened[0]!
+    const act = (action: object) => h.request({ type: 'machine', action })
+    const jogs = () => String.fromCharCode(...port.written).split('$J=').length - 1
+    const mpos = () => h.of('status').at(-1)!.status.mpos
+    const down = { kind: 'jog', by: [0, 0, -0.1], feed: 1000 }
+    const before = mpos()
+    port.answer = (line) => (line.startsWith('$J=') ? [] : undefined)
+    for (const jog of [down, { kind: 'jog', by: [0, -1, 0], feed: 2700, continuous: true }]) {
+      const sent = jogs()
+      const lost = await act(jog)
+      expectErrCode(lost, 'run.state')
+      expect(lost.unwrapErr().issues[0]?.rule).toBe('jogUnconfirmed')
+      // the next click comes before anyone can have read it
+      expect((await act(down)).unwrapErr().issues[0]?.rule).toBe('jogUnconfirmed')
+      expect(jogs()).toBe(sent + 1)
+      await h.pump(() => false, 1100)
+    }
+    expect(h.of('event').filter((e) => e.kind === 'connectionLost')).toEqual([])
+    expect(h.of('status').at(-1)!.status).toMatchObject({
+      state: 'Idle',
+      homed: true,
+      mpos: before,
+      workZero: [-312.5, -201, -61.25],
+    })
+    port.answer = undefined
+    expectOk(await act(down))
+    expect(await h.pump(() => Math.abs(mpos()[2] - before[2] + 0.1) < 1e-6, 2000)).toBe(true)
+  })
+
   describe('a held jog goes on only while its lease lives (DF1514)', () => {
     const CANCEL = 0x85
     async function homed() {

@@ -1433,7 +1433,7 @@ export const runMessages = {
       heading: 'Calibrate between the stop switches',
       /** DF268: the heading's (i), the whole method (no sentences on screen). */
       headingHint:
-        'With a stop switch at both ends of an axis, DFYOM finds the far one and saves it as the far mark. Hard and soft limits are off meanwhile ($20=0, $21=0) and written back after, also after a Stop, an alarm or an error. Each axis: touch the homing switch; a rapid to 10 % of the travel (at least 10 mm) short of where the far switch should be (the smaller of $13n and the library travel), the stopping distance kept within half of that; on at the homing feed to the switch, back off, slowly onto it again (the measure); a rapid back, slowly onto the homing switch (lost steps show here). The next of X and Y rapids toward its own far switch while the current one comes back. A switch nearer than expected is met on the rapid or the seek; one further is searched up to 1.1 × the larger travel + 10 mm. Z moves alone, X and Y only with Z at the top.',
+        'With a stop switch at both ends of an axis, DFYOM finds the far one and saves it as the far mark. Hard and soft limits are off meanwhile ($20=0, $21=0) and written back after, also after a Stop, an alarm or an error. Each axis: touch the homing switch; out to 10 % of the travel (at least 10 mm) short of where the far switch should be (the smaller of $13n and the library travel), no faster than stops within 3 mm; on at the homing feed to the switch, back off, slowly onto it again (the measure); a rapid back, slowly onto the homing switch (lost steps show here). The next of X and Y seeks toward its own far switch while the current one comes back. A switch nearer than expected is met on the way out, passed by at most 3 mm; one further is searched up to 1.1 × the larger travel + 10 mm. Z moves alone, X and Y only with Z at the top.',
       axes: 'Axes to calibrate',
       axis: (axis: string) => axis,
       zLabel: 'Z',
@@ -1452,7 +1452,7 @@ export const runMessages = {
       start: 'Calibrate…',
       confirmTitle: 'Calibrate the work area?',
       confirm: (axes: string, z: boolean) =>
-        `The machine moves ${axes} from end to end, at rapid speed until it nears a stop switch, then slowly onto it, and back. Keep clear of the machine and keep a hand on the emergency stop. DFYOM turns hard and soft limits off ($20=0, $21=0) for the calibration and back on afterwards, also after a Stop or an error.${z ? ' Take the tool out first.' : ''}`,
+        `The machine moves ${axes} from end to end: out to the far stop switch, slowly onto it, and back at rapid speed. Keep clear of the machine and keep a hand on the emergency stop. DFYOM turns hard and soft limits off ($20=0, $21=0) for the calibration and back on afterwards, also after a Stop or an error.${z ? ' Take the tool out first.' : ''}`,
       confirmLabel: 'Calibrate',
       stop: 'Stop calibration',
       steps: {
@@ -1469,12 +1469,26 @@ export const runMessages = {
       /** DF239: an alarm or error ended it, the settings written back. */
       settingsBack: 'Hard and soft limits are back as before.',
       notRestored:
-        'Hard and soft limits were not written back: write them below, or DFYOM writes them back when it connects to this machine again.',
+        'Hard and soft limits are still off. Nothing moves until they are back: DFYOM writes them as soon as the controller answers, also after a new connection.',
       restored: (lines: string) =>
         `Restored ${lines}: an interrupted work area calibration had turned them off.`,
       pending: (lines: string, date: string) =>
         `Not written back: ${lines} (a work area calibration interrupted on ${date} left them changed).`,
       writeBack: (lines: string) => `Write ${lines}`,
+      /** DF1680: below the Connection row, until they are written or kept. */
+      limitsOff: 'Limits still off',
+      limitsOffHint:
+        'A work area calibration was cut short with soft and hard limits off. Nothing moves until they are written back; DFYOM does that itself when it knows the controller. Keep them off if this is another machine.',
+      limitsRestore: 'Restore',
+      limitsKeep: 'Keep off',
+      /** DF1682: off in the controller, on before; nothing waits for it. */
+      limitsFound: 'Limits are off',
+      limitsFoundHint:
+        'These limits are off in the controller. They were on at the last connection, or the machine in the library has them on. With soft limits off GRBL does not stop a move past the travel; with hard limits off the switches do not stop one. Turn on writes them to the controller. Keep off leaves it as it is and does not ask again for this controller.',
+      limitsFoundNames: { '20': 'Soft limits ($20)', '21': 'Hard limits ($21)' },
+      limitsTurnOn: 'Turn on',
+      limitsNotOn: (line: string, reason: string | undefined) =>
+        `${line} was not written${reason === undefined ? '' : `: ${reason}`}`,
       result: 'Calibration result',
       /** DF268: one line per axis: the travel between the switches. */
       resultLine: (axis: string, travel: string, unit: string) => `${axis} ${travel} ${unit}`,
@@ -2038,6 +2052,7 @@ export const runMessages = {
       laserSafety: 'Laser safety list',
       positionChanged: 'Machine moved',
       backingOff: 'Backing off a switch',
+      jogUnconfirmed: 'Jog not confirmed',
     } as Readonly<Record<string, string>>,
     refused: {
       spindleNotIdle: 'Stop the jog first: the spindle turns on only while the machine is idle.',
@@ -2055,6 +2070,8 @@ export const runMessages = {
       laserSafety: 'Tick the laser safety list first.',
       positionChanged: 'The machine moved in the meantime, so nothing was sent. Try again.',
       backingOff: 'The machine backs off a limit switch. Try again in a moment.',
+      jogUnconfirmed:
+        'The controller did not confirm a jog, so it may or may not have moved. Check the position. Nothing after it was sent.',
     } as Readonly<Record<string, string>>,
   },
 
@@ -2568,6 +2585,12 @@ export const runMessages = {
       return h > 0 ? `${h}:${pad(mm)}:${pad(s % 60)}` : `${pad(mm)}:${pad(s % 60)}`
     },
     elapsedLabel: 'Elapsed',
+    /** DF1668: a real run without the system's lock on sleep. */
+    canSleep: {
+      label: 'Sleep key not blocked',
+      info: 'About sleep during a run',
+      hint: 'The system did not let DFYOM block sleep for this run. A sleep key or menu still puts the computer to sleep and stops the run.',
+    },
     /** Start run's description before a run (DF228 RL4: the readiness chips show it). */
     idleHint: 'No run yet. Connect, home, set the work zero, then start the run.',
     /** DF228 RL4: the readiness chips before a run, each ticked when done. */
@@ -2685,6 +2708,8 @@ export const runMessages = {
       stopped: (share: number) => `${Math.floor(share * 100)} % · stopped`,
       completedStopped: 'Completed (stopped)',
       skipped: 'Skipped',
+      /** DF1652: the machine lost power in the run: how far it was cut is not known. */
+      notKnown: 'Not known',
     },
     statusLabel: {
       pending: 'Pending',
@@ -3140,6 +3165,7 @@ export const runMessages = {
     settingsMismatch: 'The controller’s settings differ from the plan’s machine (see Connection).',
     laserMode: 'The controller is in laser mode (see Connection).',
     headRestore: 'The spindle’s settings are not restored after the laser (see Connection).',
+    limitsRestore: 'Soft and hard limits are off after a work area calibration (see Connection).',
     cancel: 'Cancel',
     /** Resume mode (M5, docs/modes/run-machine.md#section-resume-m5). */
     resumeTitle: 'Resume run?',
@@ -3573,7 +3599,11 @@ export const runMessages = {
       handover: (n: number, zeroPoint?: string) =>
         `${zeroPoint === undefined ? 'Set the work zero, then line' : `Set the work zero on ${zeroPoint}, then line`} up the stock in the Alignment panel beside the DRO (${n === 1 ? '1 point' : `${n} points`}): the jog pad and the position stay in view while you nudge it. Come back here to start.`,
       openPanel: 'Align in the Run panel',
-      /** DF1656: confirms the step from the setup-change window, without a move. */
+      /** DF1669: going on with a run that stopped: a check is worth it, the start does not wait. */
+      suggested: 'Not checked since the run stopped',
+      suggestedHint:
+        'The run can go on without it. If the stock or the position may have moved, check the alignment first.',
+      /** DF1656: confirms the step from the window that starts, without a move. */
       skip: 'Skip alignment',
       backToChange: (n: number) => `Back to the setup change (start setup ${n})`,
       setupFor: (n: number, name: string) => `Setup ${n}, ${name}`,
@@ -4173,7 +4203,7 @@ export const runMessages = {
     /** A disclosure the user opens (an explanation asked for): its causes keep their sentences. */
     why: 'Why does this happen?',
     causes: [
-      'The computer went to sleep (DFYOM keeps it and its display awake during real runs, also while a run waits at a tool change; closing a laptop’s lid still sleeps it).',
+      'The computer went to sleep (DFYOM keeps it and its display awake during real runs, also while a run waits at a tool change; on macOS and Windows a sleep key, a menu or closing a laptop’s lid still sleeps it).',
       'The USB cable runs next to the spindle or VFD wires; a shielded cable with a ferrite helps.',
       'An unpowered USB hub, or a loose connector.',
       'Electrical noise from the spindle through a shared ground.',
@@ -4187,7 +4217,7 @@ export const runMessages = {
     powerLostItemHint: 'Marks the position lost, so the machine is homed before it moves',
     powerLostTitle: 'The machine lost power?',
     powerLostDescription:
-      'If the machine’s power went while the controller stayed on USB, the position shown is wrong. DFYOM marks it lost: home the machine before moving it.',
+      'If the machine’s power went while the controller stayed on USB, the position shown is wrong. DFYOM marks it lost: home the machine before moving it. What the last run cut then counts as not cut: DFYOM cannot tell when the power went.',
     powerLostConfirm: 'Mark the position lost',
     /** The menu entry's disabled reason (its tooltip). */
     powerLostNotNowHint: 'Only while the machine is connected, homed and idle.',

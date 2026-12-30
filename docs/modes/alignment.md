@@ -218,16 +218,24 @@ A docked **alignment panel** in the Run inspector below the DRO (Q107, user yes 
 - A tick belongs to an entry and records the G54 XY at the time; **any change of G54 X or Y clears all ticks** and the confirmation (also a change from another window or by an agent). A position alarm, a reset that loses the position, a closed connection, or choosing another plan or setup drops the step.
 - **Ticking needs the pointer at the entry:** the current WPos XY within 0.01 mm of the entry's target; else `run.state`, rule `notAtPoint` ("Go to Witness mark 1 first").
 - **Confirm alignment** is enabled when every entry, the zero included, is ticked since the last zero change. With unticked entries the UI asks once: "2 of 4 points not checked. Continue anyway?" (Continue / Cancel), and the confirmation records them as skipped.
-- **Gate:** `run.job.start` of a setup that has alignment points refuses until its step is confirmed at the current G54 (`run.state`, rule `alignmentPending`, `data: { setupId, unticked }`), on every connection (the same flow on the virtual machine).
+- **Gate:** `run.job.start` of a setup that has alignment points refuses until its step is confirmed at the current G54, unless it [goes on with a stopped run](#going-on-with-a-stopped-run-df1669) (`run.state`, rule `alignmentPending`, `data: { setupId, unticked }`), on every connection (the same flow on the virtual machine).
 
 ### Skip the step (DF1656)
 
-The setup-change window has **Skip alignment** beside "Align in the Run panel". It asks once ("3 of 3 points not checked. Continue anyway?", the zero counted), then confirms the step with every unticked entry recorded as skipped, **without moving the machine**. The window then says "Alignment confirmed · 3 not checked", as the panel does. Start's reason, "Confirm the alignment first.", is a button that leads to the window's alignment section.
+Every window that starts a run of the setup has **Skip alignment** beside "Align in the Run panel" (`AlignmentWait.tsx`): the setup change, and Start run? (also an air pass, a start line, and the recovery panel's starts) since DF1669. It asks once ("3 of 3 points not checked. Continue anyway?", the zero counted), then confirms the step with every unticked entry recorded as skipped, **without moving the machine**. The window then says "Alignment confirmed · 3 not checked", as the panel does. Start's reason, "Confirm the alignment first.", is a button that leads to the window's alignment section.
 
 - **Command:** `run.align.skip`. A step already started for the setup keeps its ticks; without one the step is made at the current G54. It refuses without a connection (`run.notConnected`), with a running job (`run.busy`), not homed or in Alarm (`run.state`), and for a setup without points (`noAlignment`).
 - **The gate is unchanged:** the confirmation holds for this plan and setup at this G54. Zeroing X or Y after the skip clears it, so skip after the zero is set.
 - **Moves still ask:** the skip never sent the pointer anywhere, so the panel keeps **Start alignment** with its question before the first move (a step without `current`).
 - **Agents:** not a tool (`agentTool: false`, `tools/list` unchanged). On the virtual machine they start the step with `run.align.goto` and confirm it with `skipUnticked`.
+
+### Going on with a stopped run (DF1669)
+
+An alarm drops the confirmed step, so a run stopped by a limit switch could not go on before its alignment was done again. That run was aligned when it started and its stock is still clamped: a check is worth it, but never required.
+
+- **Which starts:** at an operation, a pass or a line (`from`, `fromLine`) of the plan and setup whose last run did not finish, or whose record has a stopped operation (`goesOnWithRun` in `src/core/run/alignment.ts`), on the same kind of connection. `run.job.start` then takes the start without a confirmed step.
+- **Not:** a start from the beginning, on a new piece (`piece: 'new'`) or an air pass. Those wait, with Skip alignment.
+- **The window** shows the alignment section with "Not checked since the run stopped" and Align in the Run panel; Start does not wait for it.
 
 ### State
 
@@ -390,7 +398,7 @@ Task 1.4. `run.md` § Safety is drafted on `machine-lane` (hardening 1.1); on `m
 
 - **§ 2 Who may command a real connection:** `run.align.goto`, `run.align.tick` and `run.align.skip` join the row "Motion and machine state" (UI yes; agents, CLI, automation **no**, `permission.denied`). Reading the step (`run.status.get`) stays open to every source.
 - **§ 3 Confirmations before motion:** a new row, every connection: **Start alignment** – "Move the spindle over the alignment points? It moves at the clearance height each time you press Previous or Next. Keep your hands clear while it moves; the spindle must be off." Confirm "Start alignment". Once per step; later Previous/Next are clicks like jogs (cancellable, refused outside the travel, never from a single key).
-- **§ 4 Before a real run streams:** a setup with alignment points needs its step confirmed at the current G54 (`alignmentPending`).
+- **§ 4 Before a real run streams:** a setup with alignment points needs its step confirmed at the current G54 (`alignmentPending`), unless the start [goes on with a stopped run](#going-on-with-a-stopped-run-df1669).
 - Stop, jog cancel and Reset stay unconditional; a pointer move is a jog, so all three end it.
 
 ## Implementation (slice 1)

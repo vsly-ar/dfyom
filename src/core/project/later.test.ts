@@ -16,7 +16,7 @@ import { planSetup } from '../plan/plan.fixture'
 import { RunJournalSchema } from '../run/journal'
 import { HeadRestoreFileSchema } from '../run/laser-switch'
 import { SpindleRecordSchema } from '../run/spindle-tool'
-import { PendingRestoreSchema } from '../run/work-area-seek'
+import { SettingsRestoreFileSchema } from '../run/work-area-seek'
 import { ProjectDocSchema } from './document'
 import {
   docToFiles,
@@ -34,7 +34,7 @@ const FILES: Record<string, z.ZodType> = {
   library: LibraryItemDtoSchema,
   runJournal: RunJournalSchema,
   headRestore: HeadRestoreFileSchema,
-  settingsRestore: PendingRestoreSchema,
+  settingsRestore: SettingsRestoreFileSchema,
   spindleTool: SpindleRecordSchema,
 }
 /** The number of places found, at least: a walk that stops early would pass for nothing. */

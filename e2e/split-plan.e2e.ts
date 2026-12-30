@@ -162,7 +162,7 @@ test('past the travel: the ways to the split and the tiles, and the export’s r
   ).toBeVisible({
     timeout: 60_000,
   })
-  await expect(refused.getByText(/do not fit this operation/)).toHaveCount(0)
+  await expect(refused.getByText(/A check of the plan failed/)).toHaveCount(0)
   await shoot(page, 'df1638-export')
 })
 

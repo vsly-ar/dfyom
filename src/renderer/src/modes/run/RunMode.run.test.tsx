@@ -2019,6 +2019,60 @@ describe('Run mode', () => {
     ).toBeInTheDocument()
   })
 
+  // DF1669: docs/modes/alignment.md#going-on-with-a-stopped-run-df1669
+  it('Start run? waits for the alignment and skips it; resuming a stopped run only suggests it', async () => {
+    const t = await renderRun({ points: true })
+    noPlanErrors(t)
+    await connectAndHome(t)
+    const plan = t.plan()
+    const setup = plan.setups[0]!
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Start run?' })
+    const start = within(dialog).getByRole('button', { name: 'Start simulation' })
+    expect(await within(dialog).findByText('Confirm the alignment first.')).toBeVisible()
+    expect(start).toBeDisabled()
+    await expectNoAxeViolations()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Skip alignment' }))
+    const ask = await screen.findByRole('alertdialog', {
+      name: '2 of 2 points not checked. Continue anyway?',
+    })
+    await t.user.click(within(ask).getByRole('button', { name: 'Skip alignment' }))
+    expect(t.callsOf('run.align.skip')).toEqual([{ planId: plan.id, setupId: setup.id }])
+    expect(t.callsOf('run.align.goto')).toEqual([])
+    expect(await within(dialog).findByText('Alignment confirmed · 2 not checked')).toBeVisible()
+    await waitFor(() => expect(start).toBeEnabled())
+    await t.user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // an alarm stopped the run in its second operation, and dropped the step
+    const { alignment: _gone, ...rest } = t.machine.status
+    t.machine.status = rest
+    t.machine.push({
+      state: 'Idle',
+      lastRun: {
+        jobId: 'run-0',
+        planId: plan.id,
+        setupId: setup.id,
+        outcome: 'failed',
+        planOperationId: setup.operations[1]!.id,
+      },
+    })
+    await t.user.click(await within(inspector).findByRole('button', { name: 'Resume from…' }))
+    dialog = await screen.findByRole('dialog', { name: 'Resume run?' })
+    const section = within(dialog).getByRole('region', { name: 'Alignment' })
+    expect(within(section).getByText('Not checked since the run stopped')).toBeVisible()
+    expect(within(section).getByRole('button', { name: 'Align in the Run panel' })).toBeEnabled()
+    const resume = within(dialog).getByRole('button', { name: 'Resume run' })
+    await waitFor(() => expect(resume).toBeEnabled())
+    await expectNoAxeViolations()
+    await t.user.click(resume)
+    expect(t.callsOf('run.job.start')).toEqual([
+      { planId: plan.id, setupId: setup.id, from: setup.operations[1]!.id },
+    ])
+  })
+
   it('a run started elsewhere names its plan; once stopped, "Resume from…" restarts at an operation (M5, M7)', async () => {
     const t = await renderRun()
     await connectAndHome(t)

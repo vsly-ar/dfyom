@@ -173,10 +173,21 @@ Four groups on the 30 pockets and 120 drills, each bevel right after its pocket:
 
 ##### Which edges an edge break takes
 
-`chosenRuns` (`edge-break-runs.ts`) takes the runs of its direction along the walls it names: its operation's, or the stock's sides; with loops or sides only those nearest to them; for a groove the side that stays. **On** keeps those that lie on that surface, by place and not by name. `at` keeps the picked run; the forms and what each edit does are in [proposal § Storing an edge](../plans/proposal-real-edges.md#storing-an-edge). Like the runs it travels beside the operation (`PartGeometryInput.edgeBreaks`), so a toolpath's input does not change with it. A chamfer on a user plane is left out: edges are read in the six directions.
+`chosenRuns` (`edge-break-runs.ts`) takes the runs of its direction along the walls it names: its operation's, or the stock's sides; with loops or sides only those nearest to them; for a groove the side that stays. Operations can share a wall (a roughing and a finishing pocket on one outline, a slot drawn into it), and the solid names each piece of it after one of them: a run named after another operation is taken too where it lies on the chamfer's outline with the air on the same side, above the floor of the edge's own cut, trimmed to the outline (`sharedRuns`, DF1671; a round mouth only at its own height). **On** keeps those that lie on that surface, by place and not by name. `at` keeps the picked run; the forms and what each edit does are in [proposal § Storing an edge](../plans/proposal-real-edges.md#storing-an-edge). Like the runs it travels beside the operation (`PartGeometryInput.edgeBreaks`), so a toolpath's input does not change with it. A chamfer on a user plane is left out: edges are read in the six directions.
 
 - `dfm.edgeBreakStale`: no run is left (`reason`: `gone`, `level` for On, `at`, or `failed`, below).
 - `dfm.edgeBreakCutAway`: a later operation takes the edge. `lowered` when it leaves a sharp edge on the same wall, which the bevel would follow if it came after (**Move after Pocket 2**); otherwise only when nothing of the edge is left. A cut that takes a stretch away for good is no finding. The finished part is searched only when a later cut holds a place on the edge.
+
+##### The check of an edge break
+
+The bevel in the design and the toolpath are made from the same runs, so a wrong pick or a wrong height is wrong in both and comparing them finds nothing (DF1670, DF1671). `edgeBreakCheck` (`edge-break-check.ts`) uses neither the rules of the pick nor the heights the bevel was made with. It reads the chosen loops and sides of the chamfer's own outline every 0.5 mm, the solid's edges before the bevel whatever operation they are named after, and the finished part's mesh.
+
+- `dfm.edgeBreakLeft`: an edge lies on the outline, on the surface under On, and no run of the chamfer covers it. `sharp` of `of` mm, from 0.6 mm. A stretch that `dfm.edgeBreakPartly` names is not counted again.
+- `dfm.edgeBreakInto`: a corner of its bevel lies more than 0.05 mm deeper than the bevel under the lowest edge near it (`by`), or a face of it of 0.05 mm² or more has no edge of the outline near it at all, chosen or not (`by` 0; a bevel of single sides runs out over the next one). What lies in the [offcut](../modes/design-llm-first.md#dfm-in-waste) does not count. Near is twice the bevel's width plus 0.5 mm.
+
+In Plan the first is a finding and the second stops the program ([edge-chamfers.md](../modes/edge-chamfers.md#checked-against-the-outline)). Not looked for along an outline: one picked run (`at`), a stock outline and a groove, whose edges are picked by name or place alone; their bevel's depth is checked. Not checked: a chamfer on a user plane.
+
+Tests: `design/edge-break-check.test.ts`, `plan/edge-break-check.test.ts` (both faults put back at their source).
 
 ##### A bevel that cannot be made
 

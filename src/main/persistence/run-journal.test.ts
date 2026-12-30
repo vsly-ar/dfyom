@@ -340,7 +340,7 @@ describe('the interrupted run at launch (RC6)', () => {
     // DF1186: and it says what it cut
     const operations = {
       key: 'plan:p1:s1:h',
-      jobId: 'job-r',
+      jobId: 'job-p',
       operations: [{ index: 0, id: 'a', label: 'Pocket 1', status: 'done', progress: 1 }],
     }
     await writeFile(
@@ -351,6 +351,15 @@ describe('the interrupted run at launch (RC6)', () => {
     expect(stopped?.lastRun).toMatchObject({ outcome: 'stopped', finished: ['a'] })
     expect(stopped?.program?.sections).toEqual([{ fromLine: 1, label: 'Pocket 1' }])
     expect(stopped?.operations).toMatchObject(operations)
+    // DF1644: the record of another job stands, but it is not what this run cut
+    const other = { ...operations, jobId: 'job-r' }
+    await writeFile(
+      join(tmp.dir, RUN_JOURNAL_FILE),
+      JSON.stringify({ ...plan(project), state: 'stopped', operations: other }),
+    )
+    const uncut = await readLaunchRecord(tmp.dir, log, testFs)
+    expect(uncut?.lastRun?.finished).toBeUndefined()
+    expect(uncut?.operations).toMatchObject(other)
     // DF209: a finished plan run reopens as completed
     await writeFile(
       join(tmp.dir, RUN_JOURNAL_FILE),

@@ -41,14 +41,7 @@ import {
   type ZConfirmAsk,
   type ZRecord,
 } from '../z-confirmed'
-import {
-  pendingRestoreFor,
-  restoreNeeded,
-  seekErrorFlags,
-  settingLines,
-  type SeekSetting,
-  type SettingsRestorePort,
-} from '../work-area-seek'
+import { seekErrorFlags, seekRan, type SettingsRestorePort } from '../work-area-seek'
 import type { MachineValuesDTO } from '../../library/machine.dto'
 import { SettingsWriteOutcomeSchema, type SettingsWriteOutcome } from '../grbl/settings-write'
 import {
@@ -59,7 +52,9 @@ import {
   type LaserJobKind,
   type RunLaser,
 } from '../laser-switch'
+import { classifyConsoleLine, consoleClasses } from '../console-line'
 import { HeadKeeper } from './head-keeper'
+import { LimitsKeeper, type LimitsBefore, type LimitsMachine } from './limits-keeper'
 import type { SerialPortInfo } from '../serial'
 import { programmedRates, type ProgrammedRates } from '../override'
 import {
@@ -122,8 +117,11 @@ import {
   firstCutLine,
   inOriginFile,
   liveRecord,
+  powerLostRecord,
   recordKey,
   standingRecord,
+  unmarkedIds,
+  unmarkedRecord,
   startRecord,
   sameWork,
   type OperationRecord,
@@ -132,6 +130,7 @@ import {
 } from '../operation-record'
 import { machineTopZ } from '../goto'
 import { TOOL_OUT_PAUSE } from '../../post/export'
+import { isJogUnconfirmed } from '../jog-unconfirmed'
 import type { JogLeaseStep } from './jog-leases'
 import { Reconnector, type ReconnectProgress } from './reconnect'
 import type { SimTiles } from '../sim/tiles'
@@ -194,7 +193,7 @@ export interface MachineClientOptions {
   /**
    * DF129: keeps the computer awake while a job is active on a real connection (`true` at the
    * start, `false` only at its end: every wait in between, a tool change or a pause, keeps it,
-   * DF203; Electron `powerSaveBlocker` in the app).
+   * DF203; Electron `powerSaveBlocker` in the app, on Linux a logind lock too, DF1668).
    */
   readonly keepAwake?: (on: boolean) => void
   /**
@@ -368,7 +367,7 @@ interface Job {
   readonly firstCut: number | undefined
   cuts?: true
   /** DF1644: what the last run left, which stands until this job cuts; none for a new piece. */
-  readonly before: LastCut | undefined
+  before: LastCut | undefined
   readonly frame: RecordFrame
   record?: OperationRecord
   /** DF226 RO3: the timeline `ops` were made with (zeros when made at the end without rates). */
@@ -391,6 +390,29 @@ interface LastCut {
 interface KeptJournal {
   readonly journal: RunJournal
   readonly lines?: readonly string[] | undefined
+}
+
+/** DF1688: `last` without the operations whose mark was taken back (`record`, its own). */
+function withoutUnmarked(
+  last: LastRun | undefined,
+  record: OperationRecord | undefined,
+): LastRun | undefined {
+  if (last?.finished === undefined) return last
+  const back = unmarkedIds(record)
+  const { finished: _f, ...rest } = last
+  const finished = last.finished.filter((id) => !back.has(id))
+  return { ...rest, ...(finished.length === 0 ? {} : { finished }) }
+}
+
+/** DF1688: the journal on disk with those marks taken back in its record; itself when none is. */
+function unmarkedOnDisk(
+  disk: KeptJournal | undefined,
+  ids: ReadonlySet<string>,
+): KeptJournal | undefined {
+  const record = disk?.journal.operations
+  if (disk === undefined || record === undefined) return disk
+  const operations = unmarkedRecord(record, ids)
+  return operations === record ? disk : { ...disk, journal: { ...disk.journal, operations } }
 }
 
 /** What `carriedFinished` compares a plan's job by. */
@@ -534,6 +556,80 @@ function statusJob(
 
 const WHERE = 'MachineClient'
 
+/** DF1680: how often limits the controller did not take back are written again. */
+const LIMITS_RETRY_MS = 1000
+
+type ActionKind = MachineAction['kind']
+
+/**
+ * DF1680: whether an action may move the machine, which waits until GRBL's limits are back. Every
+ * kind is listed, so a new one does not compile until this is decided.
+ */
+const MOVES: {
+  readonly [K in ActionKind]: boolean | ((a: Extract<MachineAction, { kind: K }>) => boolean)
+} = {
+  home: true,
+  jog: true,
+  laserMove: true,
+  backOff: true,
+  probeZ: true,
+  probeRoutine: true,
+  targetProbe: true,
+  surfacePoint: true,
+  workAreaCalibrate: true,
+  probeSetter: (a) => a.step !== 'clear' && a.step !== 'restore',
+  console: (a) => {
+    // a line that cannot be read is the host's to refuse
+    const read = classifyConsoleLine(a.line)
+    if (read.isErr()) return false
+    const line = read.unwrap()
+    return line.kind === 'home' || consoleClasses(line).includes('motion')
+  },
+  // Not blocked: it goes on with a held motion, but none is left with the limits off. A
+  // calibration moves by jogs alone, which GRBL cancels on a hold or an open door instead of
+  // holding them; a connect resets the controller, and every other motion is refused here. After
+  // the door it is the way from Door to Idle, where the limits can be written.
+  cycleStart: false,
+  // Not blocked: it turns the spindle and moves no axis, and off must always work.
+  spindle: false,
+  holdSpindle: false,
+  // what stops or unlocks
+  reset: false,
+  unlock: false,
+  resetUnlock: false,
+  jogCancel: false,
+  feedHold: false,
+  workAreaCalibrateStop: false,
+  // settings, offsets and what DFYOM knows
+  restoreSettings: false,
+  restoreHead: false,
+  writeSettings: false,
+  setWorkZero: false,
+  clearWorkOffset: false,
+  forgetHoming: false,
+  workArea: false,
+  keptZeroLevel: false,
+  floor: false,
+  override: false,
+  overrideTo: false,
+  // the virtual machine's
+  simulateLostConnection: false,
+  simulateInput: false,
+  virtualStock: false,
+  simStock: false,
+}
+
+function moves(a: MachineAction): boolean {
+  const m = MOVES[a.kind] as boolean | ((a: MachineAction) => boolean)
+  return typeof m === 'function' ? m(a) : m
+}
+
+/** The controller will not take the setting: not only for now (`error:8` not Idle, `error:9` locked). */
+const refusedForGood = (e: AppError): boolean => {
+  const n = e.frames.find((f) => f.data?.['code'] !== undefined)?.data?.['code']
+  return e.code === 'machine.error' && n !== 8 && n !== 9
+}
+
 const hostExited = (code: number | null): AppError =>
   new AppError('machine.connection', 'the machine host exited', {
     where: WHERE,
@@ -623,6 +719,8 @@ export class MachineClient implements MachineService {
   private journalKept = false
   /** DF84: planner blocks when empty: the largest `Bf` free count seen on this connection. */
   private plannerCapacity: number = PLANNER_BLOCKS
+  /** DF1668: a real run without the lock on sleep keys and menus. */
+  private canSleep = false
   /** DF78: the alignment step (docs/modes/alignment.md#state); dropped with the connection. */
   private step: AlignmentStep | undefined
   /**
@@ -631,12 +729,15 @@ export class MachineClient implements MachineService {
    * one it agreed with (docs/modes/run-tool-setter-outline.md#implementation-notes-ts3).
    */
   private keptSetter: { kept: KeptSetter; machineKey: string } | undefined
-  /**
-   * DF237: a pending `$20`/`$21` restore this connection did not write back by itself (another
-   * machine's record, or the write failed): offered in the status (`pendingRestore`).
-   */
-  private restoreOffer:
-    { readonly settings: Partial<Record<SeekSetting, number>>; readonly at: string } | undefined
+  /** DF221, DF1680: the limits a calibration left off; nothing moves while they are pending. */
+  private readonly limits: LimitsKeeper
+  /** Why nothing moves for a moment: a calibration under way, or a connect not done with them. */
+  private limitsBusy: 'calibrating' | 'connecting' | undefined
+  private cancelLimits: (() => void) | undefined
+  /** Counts the connections begun and ended: what waited for the limits of an older one is dropped. */
+  private limitsEpoch = 0
+  /** DF1682: what says the open connection's limits were on before. */
+  private limitsBefore: LimitsBefore = {}
   /**
    * DF1229: edits of library machines the connection has not taken yet, by machine
    * (`takeEdits`).
@@ -681,6 +782,11 @@ export class MachineClient implements MachineService {
     this.spindles = { serial: undefined, virtual: undefined }
     this.zeroLevels = { serial: [], virtual: [] }
     this.reconnectTimers = opts.reconnect?.timers ?? systemTimerHost
+    this.limits = new LimitsKeeper({
+      store: opts.settingsRestore,
+      log: this.log,
+      now: this.now,
+    })
     this.heads = new HeadKeeper({ store: opts.headRestore, log: this.log, now: this.now })
   }
 
@@ -772,6 +878,7 @@ export class MachineClient implements MachineService {
               ...this.aboutJob(this.job, job.line),
               ...programmedAt(this.job, job.line),
               ...(executing === undefined ? {} : { executing }),
+              ...(this.canSleep ? { canSleep: true as const } : {}),
               ...this.operationNow(this.job),
             },
           }),
@@ -781,15 +888,10 @@ export class MachineClient implements MachineService {
       ...(zeroSetWith === undefined ? {} : { zeroSetWith }),
       ...this.zConfirmedNow(),
       ...this.keptOffer(conn.machineKey, h),
-      ...(this.restoreOffer === undefined
+      ...(this.limits.pending === undefined ? {} : { pendingRestore: this.limits.pending }),
+      ...(this.limits.foundOff === undefined
         ? {}
-        : {
-            pendingRestore: {
-              settings: { ...this.restoreOffer.settings },
-              lines: settingLines(this.restoreOffer.settings),
-              at: this.restoreOffer.at,
-            },
-          }),
+        : { limitsOff: { settings: this.limits.foundOff } }),
       ...this.laserHead(),
       ...(this.heads.offer === undefined ? {} : { pendingHeadRestore: this.heads.offer }),
     }
@@ -1333,6 +1435,19 @@ export class MachineClient implements MachineService {
     return r.map(() => undefined)
   }
 
+  /** The computer stays awake for a real run (`true`) or no longer (`false`). */
+  private awake(on: boolean): void {
+    if (!on) this.canSleep = false
+    this.opts.keepAwake?.(on)
+  }
+
+  /** DF1668: whether the lock on sleep keys and menus was had for the real run under way. */
+  sleepLockHeld(held: boolean): void {
+    if (this.canSleep === !held) return
+    this.canSleep = !held
+    this.notify()
+  }
+
   alignmentStep(): AlignmentStep | undefined {
     return this.step === undefined ? undefined : structuredClone(this.step)
   }
@@ -1427,6 +1542,8 @@ export class MachineClient implements MachineService {
         ? last
         : undefined
     const carried = stood === undefined ? job.carried : (stood.finished ?? [])
+    // DF1688: less those whose mark was taken back since they were cut
+    const back = unmarkedIds(this.opRecord)
     const finished = [
       ...new Set([
         ...carried,
@@ -1434,7 +1551,7 @@ export class MachineClient implements MachineService {
           ? finishedOperations(about.operations, outcome, op, section?.fromLine)
           : []),
       ]),
-    ]
+    ].filter((id) => !back.has(id))
     // DF1167: with the edges of the operations it took over from the run it resumed
     const cut = new Set(finished)
     const streamed = new Set(
@@ -1492,7 +1609,8 @@ export class MachineClient implements MachineService {
   /**
    * DF129 RC5 (Q171): "The machine lost power" after a run ended (stopped, failed, interrupted):
    * the record becomes `interrupted` / `machinePowerLost` with the operation start suggested, and
-   * the open connection forgets that it is homed (GRBL on USB power cannot know). Renderer only.
+   * the open connection forgets that it is homed (GRBL on USB power cannot know). DF1652: nothing
+   * the last run streamed counts as cut then, also when it ran to its end. Renderer only.
    * Doc: docs/modes/run-recovery.md#implementation-rc5
    */
   async markMachinePowerLost(): AsyncAppResult<void> {
@@ -1505,10 +1623,12 @@ export class MachineClient implements MachineService {
     // (an untraced job ran since: the power was not lost in the recorded run)
     if (rec === undefined || this.untracedSince || !rec.recorder.markPowerLost(this.now())) {
       if (this.conn?.state !== 'open') return this.notConnected()
+      if (!this.untracedSince) this.forgetCuts()
       await this.forgetHoming()
       this.notify()
       return Ok(undefined)
     }
+    this.forgetCuts()
     if (rec.journaled) this.saveJournal(rec.recorder.snapshot())
     const interruption = this.interruptionOf(rec.recorder.snapshot(), 'machinePowerLost', false)
     const about = this.lastAbout
@@ -1519,6 +1639,79 @@ export class MachineClient implements MachineService {
     if (this.conn?.state === 'open') await this.forgetHoming()
     this.notify()
     return Ok(undefined)
+  }
+
+  /**
+   * DF1652: the last run's operations count as cut no more (`powerLostRecord`), in its record, the
+   * already-cut offer and the edges it cut, and in the journal; marks already made stay.
+   */
+  private forgetCuts(): void {
+    const last = this.lastRun
+    const jobId = this.record?.jobId ?? last?.jobId ?? this.opRecord?.jobId
+    if (jobId === undefined) return
+    const record = this.opRecord === undefined ? undefined : powerLostRecord(this.opRecord, jobId)
+    if (last?.finished !== undefined) {
+      const { finished: _f, ...rest } = last
+      const { planId, setupId, planHash } = last
+      const own =
+        record !== undefined &&
+        planId !== undefined &&
+        setupId !== undefined &&
+        record.key === recordKey({ plan: { planId, setupId }, planHash })
+          ? record.operations
+          : []
+      const finished = last.finished.filter(
+        (id) =>
+          own.some((e) => e.id === id) && own.every((e) => e.id !== id || e.status === 'done'),
+      )
+      this.lastRun = { ...rest, ...(finished.length === 0 ? {} : { finished }) }
+      if (this.cutEdges !== undefined) {
+        const edges = this.cutEdges.edges.filter((c) => finished.includes(c.planOperationId))
+        this.cutEdges = { ...this.cutEdges, edges }
+      }
+    }
+    if (record === undefined) return
+    this.opRecord = record
+    const rec = this.record
+    if (rec !== undefined) {
+      const due = rec.recorder.setOperationRecord(record)
+      if (due && rec.journaled) this.saveJournal(rec.recorder.snapshot())
+    } else if (this.onDisk !== undefined)
+      this.saveJournal({ ...this.onDisk.journal, operations: record })
+  }
+
+  /**
+   * DF1688: marks taken back in Design (`MachineService.cutMarksCleared`): in the record of the
+   * last run or of the one that runs, in what `putBack` would restore, and on disk, so a crash
+   * after it does not bring them back.
+   */
+  cutMarksCleared(planOperationIds: readonly string[]): void {
+    const ids = new Set(planOperationIds)
+    const record = this.opRecord === undefined ? undefined : unmarkedRecord(this.opRecord, ids)
+    const job = this.job
+    const before = job?.before
+    const was = before?.opRecord === undefined ? undefined : unmarkedRecord(before.opRecord, ids)
+    if (record === this.opRecord && was === before?.opRecord) return
+    this.opRecord = record
+    // the live record of a job is made anew from this one at each update
+    if (job?.record !== undefined && record !== undefined) job.record = record
+    this.lastRun = withoutUnmarked(this.lastRun, record)
+    if (job !== undefined && before !== undefined)
+      job.before = {
+        ...before,
+        opRecord: was,
+        lastRun: withoutUnmarked(before.lastRun, was),
+        onDisk: unmarkedOnDisk(before.onDisk, ids),
+      }
+    if (before?.record !== undefined && was !== undefined)
+      before.record.recorder.setOperationRecord(was)
+    const rec = this.record
+    const kept = job === undefined ? record : (this.standing(job) ?? record)
+    if (kept !== undefined) rec?.recorder.setOperationRecord(kept)
+    // what is on disk, not the recorder's: a dismissed run's journal is gone and stays so
+    const disk = unmarkedOnDisk(this.onDisk, ids)
+    if (disk !== undefined && disk !== this.onDisk) this.saveJournal(disk.journal)
+    this.notify()
   }
 
   /** Q171: the host forgets that the machine is homed (the position is lost). */
@@ -1898,7 +2091,7 @@ export class MachineClient implements MachineService {
     )
     if (this.record?.journaled === true) {
       this.journal(due)
-      this.opts.keepAwake?.(false)
+      this.awake(false)
     }
   }
 
@@ -1942,8 +2135,8 @@ export class MachineClient implements MachineService {
     this.setterSeen = false
     this.zeroLevelSent = false
     this.zeroToolSeen = false
-    this.restoreOffer = undefined
     this.heads.drop()
+    this.dropLimits()
     if (!auto) this.lost = undefined
     this.plannerCapacity = PLANNER_BLOCKS
     // a real controller always runs at 1× (docs/modes/run-machine.md#amendments-to-run-v01md)
@@ -2006,6 +2199,9 @@ export class MachineClient implements MachineService {
     // DF1536: the port is this app's now; another copy may have changed the tool until then
     if (connected.target === 'serial' && this.opts.spindleTool !== undefined)
       this.spindles.serial = await this.opts.spindleTool.recall()
+    // DF1680: nothing moves until the limits an interrupted calibration left off are looked at
+    this.limitsBusy = 'connecting'
+    const epoch = this.limitsEpoch
     this.conn = {
       state: 'open',
       machineKey,
@@ -2033,7 +2229,13 @@ export class MachineClient implements MachineService {
     const headRestored = await this.applyHeadRestore()
     // what the controller has now: the settings check and the library's snapshot go by it
     const settings = this.controllerSettings ?? connected.settings
-    await this.applyPendingRestore(machineKey, profile?.libraryMachineId, settings)
+    this.limitsBefore = {
+      librarySoftLimits: profile?.machine?.softLimits,
+      lastSettings: profile?.lastSettings,
+    }
+    await this.applyPendingRestore(settings, epoch)
+    // else another connection's by now
+    if (epoch === this.limitsEpoch) this.limitsBusy = undefined
     // auto-reconnect kept the lost warning while trying (the user's connect cleared it at once)
     if (auto) this.lost = undefined
     this.log.info({ target: connected.target, version: connected.version }, 'connected')
@@ -2124,123 +2326,168 @@ export class MachineClient implements MachineService {
 
   /**
    * DF221: a calibration that could not write `$20`/`$21` back (lost connection, crash) left a
-   * pending restore; this connect to the same machine (DF237: the same library machine, else the
-   * same machine key) writes them back, then forgets it
-   * (docs/modes/run.md#work-area-calibration-df221). Another machine's record stays and is offered
-   * in the status (`pendingRestore`), as is one whose write failed.
+   * record; this connect to the same controller writes them back. Any other record is offered in the
+   * status (`pendingRestore`). Doc: docs/modes/run.md#limits-left-off-df1680
    */
   private async applyPendingRestore(
-    machineKey: string,
-    libraryMachineId: string | undefined,
     settings: Readonly<Record<string, number>>,
+    epoch: number,
   ): Promise<void> {
-    const store = this.restoreStore()
-    if (store === undefined) return
-    const pending = await store.load()
-    if (pending === undefined) return
-    const needed = restoreNeeded(pending, settings)
-    const mine = pendingRestoreFor(pending, machineKey, libraryMachineId)
-    if (Object.keys(needed).length === 0) {
-      if (mine) await store.clear()
-      return
+    if (epoch !== this.limitsEpoch) return
+    const machine = this.limitsMachine()
+    if (machine === undefined || this.conn?.target !== 'serial') return
+    await this.limits.connected(machine, settings, this.limitsBefore)
+    if (epoch === this.limitsEpoch && this.limits.auto) await this.retryLimits()
+  }
+
+  private limitsMachine(): LimitsMachine | undefined {
+    const c = this.conn
+    if (c?.state !== 'open') return undefined
+    return {
+      machineKey: c.machineKey,
+      libraryMachineId: c.libraryMachineId,
+      serialNumber: c.usb?.serialNumber,
     }
-    if (!mine) {
-      this.restoreOffer = { settings: needed, at: pending.at }
-      this.log.warn(
-        { lines: settingLines(needed), at: pending.at },
-        'an interrupted work area calibration of another machine left settings changed; offered',
-      )
-      return
-    }
+  }
+
+  /** The pending values through the host; the record goes once they are written. */
+  private async writeLimits(): AsyncAppResult<unknown> {
+    const pending = this.limits.pending
+    if (pending === undefined) return Ok(undefined)
+    const { settings, lines } = pending
+    const epoch = this.limitsEpoch
     const r = await this.request({
       type: 'machine',
       requestId: '',
-      action: { kind: 'restoreSettings', settings: needed },
+      action: { kind: 'restoreSettings', settings },
     })
+    // another connection's by now: the record stays for this controller
+    if (epoch !== this.limitsEpoch) return r
+    if (r.isOk()) this.setLimits(settings)
+    // kept by the user meanwhile
+    if (this.limits.pending?.at !== pending.at) return r
     if (r.isErr()) {
-      this.restoreOffer = { settings: needed, at: pending.at }
-      this.log.warn(
-        { err: r.unwrapErr(), needed },
-        'settings not restored; kept for the next connect',
-      )
-      return
+      if (this.limits.failed(refusedForGood(r.unwrapErr())))
+        this.log.warn({ err: r.unwrapErr().toJSON(), lines }, 'limits not written back')
+      return r
     }
-    if (this.conn?.state === 'open')
-      this.conn = { ...this.conn, settings: { ...settings, ...needed } }
-    await store.clear()
-    this.log.info({ lines: settingLines(needed) }, 'settings restored after a calibration')
-  }
-
-  /**
-   * DF237: the offered pending restore written on the user's word (`run.workArea.restoreSettings`):
-   * the host writes the lines; the record is forgotten once they are back.
-   */
-  private async restoreOffered(
-    action: Extract<MachineAction, { kind: 'restoreSettings' }>,
-  ): AsyncAppResult<unknown> {
-    const store = this.restoreStore()
-    const r = await this.request({ type: 'machine', requestId: '', action })
-    if (r.isErr()) return r
-    const conn = this.conn
-    if (conn?.state === 'open') {
-      const written: Record<string, number> = {}
-      for (const [k, v] of Object.entries(action.settings)) if (v !== undefined) written[k] = v
-      this.conn = { ...conn, settings: { ...conn.settings, ...written } }
-    }
-    this.restoreOffer = undefined
-    await store?.clear()
-    this.log.info({ lines: settingLines(action.settings) }, 'pending settings restore written')
+    await this.limits.written()
+    this.log.info({ lines }, 'settings restored after a calibration')
     this.notify()
     return r
   }
 
-  /**
-   * DF780: the store of the pending restore, on a real connection only: a virtual machine starts
-   * from its library values at every connect, so it leaves nothing to restore, and the one record
-   * must never carry its `$20`/`$21` to the real machine or be forgotten by a simulation.
-   */
-  private restoreStore(): SettingsRestorePort | undefined {
-    return this.conn?.target === 'serial' ? this.opts.settingsRestore : undefined
+  /** DF1680: writes this controller's limits back, again every second until it takes them. */
+  private async retryLimits(): Promise<void> {
+    this.cancelLimits?.()
+    this.cancelLimits = undefined
+    const epoch = this.limitsEpoch
+    await this.writeLimits()
+    if (epoch !== this.limitsEpoch) return
+    if (this.conn?.state !== 'open' || !this.limits.auto) return this.notify()
+    this.cancelLimits = this.reconnectTimers.setTimeout(
+      () => void this.retryLimits(),
+      LIMITS_RETRY_MS,
+    )
+  }
+
+  /** A calibration has a real controller's limits off now. */
+  private calibratingReal(): boolean {
+    return this.limitsBusy === 'calibrating' && this.conn?.target === 'serial'
+  }
+
+  /** `$20`/`$21` as this connection's `$$` has them from now on. */
+  private setLimits(values: Partial<Record<'20' | '21', number>>): void {
+    const conn = this.conn
+    if (conn?.state !== 'open') return
+    const settings = { ...conn.settings }
+    for (const [k, v] of Object.entries(values)) if (v !== undefined) settings[k] = v
+    this.conn = { ...conn, settings }
+  }
+
+  /** The connection is gone: the record stays for the next one. */
+  private dropLimits(): void {
+    this.cancelLimits?.()
+    this.cancelLimits = undefined
+    this.limits.drop()
+    this.limitsEpoch++
+    this.limitsBusy = undefined
+  }
+
+  /** DF1680: the user keeps the controller as it is (another machine, or limits off on purpose). */
+  async keepLimits(): AsyncAppResult<void> {
+    const machine = this.limitsMachine()
+    if (machine === undefined) return this.notConnected()
+    this.cancelLimits?.()
+    this.cancelLimits = undefined
+    const epoch = this.limitsEpoch
+    await this.limits.keep(machine.machineKey)
+    // another record may name limits that are off here too
+    await this.applyPendingRestore(this.conn?.settings ?? {}, epoch)
+    this.notify()
+    return Ok(undefined)
+  }
+
+  /** DF1680: why nothing may move or start now, about the limits. */
+  private limitsGate(): AppResult<void> {
+    if (this.limitsBusy !== undefined)
+      return fail(
+        'run.busy',
+        this.limitsBusy === 'calibrating'
+          ? 'the work area calibration is running'
+          : 'the connection is still opening',
+        { where: WHERE },
+      )
+    const pending = this.limits.pending
+    if (pending === undefined) return Ok(undefined)
+    const message = `a work area calibration left soft and hard limits off (${pending.lines.join(' ')} not written back): restore or keep them in Run, Connection`
+    return fail('run.state', message, {
+      where: WHERE,
+      issues: [{ path: [], rule: 'limitsPending', message }],
+    })
   }
 
   /**
-   * DF221: Work area calibration: the pending restore is durable before the host turns `$20`/`$21`
+   * DF221: Work area calibration: the original values are durable before the host turns `$20`/`$21`
    * off (refused otherwise), and forgotten once the host wrote them back.
    */
   private async calibrate(action: MachineAction & { kind: 'workAreaCalibrate' }) {
-    const where = `${WHERE}.workAreaCalibrate`
-    const settings = this.conn?.settings ?? {}
-    const store = this.restoreStore()
-    const machineKey = this.conn?.machineKey
-    const libraryMachineId = this.libraryMachineId
-    if (store !== undefined && machineKey !== undefined) {
-      const saved = await store.save({
-        format: 1,
-        machineKey,
-        ...(libraryMachineId === undefined ? {} : { libraryMachineId }),
-        settings: { '20': settings['20'] ?? 0, '21': settings['21'] ?? 0 },
-        at: new Date(this.now()).toISOString(),
-      })
-      if (saved.isErr())
-        return Err(
-          saved
-            .unwrapErr()
-            .withContext(where, { message: 'the original settings could not be kept' }),
-        )
-    }
-    const r = await this.request({ type: 'machine', requestId: '', action })
-    const restored = r.isOk() || seekErrorFlags(r.unwrapErr()).restored
-    if (restored) await store?.clear()
-    else if (this.conn?.state === 'open') {
-      // DF239: still connected (the write back failed after an alarm): offered in the Work area
-      // dialog now, not only at the next connect
-      this.restoreOffer = {
-        settings: { '20': settings['20'] ?? 0, '21': settings['21'] ?? 0 },
-        at: new Date(this.now()).toISOString(),
+    const conn = this.conn
+    const machine = this.limitsMachine()
+    if (conn === undefined || machine === undefined) return this.notConnected()
+    this.limitsBusy = 'calibrating'
+    const epoch = this.limitsEpoch
+    try {
+      const recorded = await this.limits.record(
+        machine,
+        conn.settings ?? {},
+        conn.target === 'serial',
+      )
+      if (recorded.isErr())
+        return Err(recorded.unwrapErr().withContext(`${WHERE}.workAreaCalibrate`))
+      const record = recorded.unwrap()
+      if (epoch !== this.limitsEpoch) {
+        // the connection it was for is gone: nothing was written
+        if (conn.target === 'serial') await this.limits.forget(record)
+        return Err(connectionLost())
       }
-      this.notify()
+      const r = await this.request({ type: 'machine', requestId: '', action })
+      const restored = r.isOk() || seekErrorFlags(r.unwrapErr()).restored
+      const ran = r.isOk() || seekRan(r.unwrapErr()) || !r.unwrapErr().code.startsWith('run.')
+      const open = epoch === this.limitsEpoch
+      // the host refused it before the seek: nothing was written
+      if (restored || (open && !ran)) {
+        if (conn.target === 'serial') await this.limits.forget(record)
+      } else if (open) {
+        this.setLimits({ '20': 0, '21': 0 })
+        this.limits.left(record, conn.target === 'serial')
+        void this.retryLimits()
+        this.notify()
+      }
+      return r
+    } finally {
+      if (epoch === this.limitsEpoch) this.limitsBusy = undefined
     }
-    return r
   }
 
   /** DF129 RC4: the open connection's USB identity (a method: narrowing does not see `open`). */
@@ -2286,6 +2533,7 @@ export class MachineClient implements MachineService {
     const r = sent.isErr() && sent.unwrapErr().code === 'machine.connection' ? Ok(undefined) : sent
     this.conn = undefined
     this.heads.drop()
+    this.dropLimits()
     this.hostStatus = undefined
     this.step = undefined
     host.handle.terminate()
@@ -2299,6 +2547,8 @@ export class MachineClient implements MachineService {
   }
 
   stopsAsked = 0
+
+  jogsLost = 0
 
   private async act(action: MachineAction): AsyncAppResult<unknown> {
     if (action.kind === 'jogCancel' || action.kind === 'feedHold' || action.kind === 'reset')
@@ -2331,11 +2581,17 @@ export class MachineClient implements MachineService {
       })
     // DF1230: the head is not known to be the spindle until its settings are back
     if (action.kind === 'laserMove' && this.heads.pending !== undefined) return this.headPending()
+    if (moves(action)) {
+      const gate = this.limitsGate()
+      if (gate.isErr()) return Err(gate.unwrapErr())
+    }
     if (action.kind === 'workAreaCalibrate') return this.calibrate(action)
     if (action.kind === 'probeSetter') return this.probeSetter(action)
     if (action.kind === 'writeSettings') return this.writeSettings(action)
-    if (action.kind === 'restoreSettings') return this.restoreOffered(action)
-    return this.request({ type: 'machine', requestId: '', action })
+    if (action.kind === 'restoreSettings') return this.writeLimits()
+    const r = await this.request({ type: 'machine', requestId: '', action })
+    if (r.isErr() && isJogUnconfirmed(r.unwrapErr())) this.jogsLost++
+    return r
   }
 
   /**
@@ -2346,6 +2602,7 @@ export class MachineClient implements MachineService {
     action: Extract<MachineAction, { kind: 'writeSettings' }>,
   ): AsyncAppResult<SettingsWriteOutcome> {
     const where = `${WHERE}.writeSettings`
+    const epoch = this.limitsEpoch
     const r = await this.request({ type: 'machine', requestId: '', action })
     const outcome = r.andThen((v) => parseWith(SettingsWriteOutcomeSchema, v, where))
     if (outcome.isOk()) {
@@ -2353,6 +2610,7 @@ export class MachineClient implements MachineService {
       if (settings !== undefined && this.conn?.state === 'open')
         this.conn = { ...this.conn, settings: { ...settings } }
       if (settings !== undefined) this.heads.readBack(settings)
+      if (settings !== undefined && epoch === this.limitsEpoch) await this.limits.readBack(settings)
     }
     return outcome
   }
@@ -2416,6 +2674,8 @@ export class MachineClient implements MachineService {
         where: `${WHERE}.startJob`,
       })
     if (this.heads.pending !== undefined) return this.headPending()
+    const limits = this.limitsGate()
+    if (limits.isErr()) return Err(limits.unwrapErr())
     // DF1675: also when the start is refused after this
     const fires = expect.laserSafety === true || expect.laserTest !== undefined
     if (this.zConfirmed !== undefined && !keptByJob(this.zConfirmed, about, fires))
@@ -2453,7 +2713,7 @@ export class MachineClient implements MachineService {
         if (untraced) {
           // no record of its own: the last cut's program and records are still the last
           this.lastProgram = before.lastProgram
-          if (serial) this.opts.keepAwake?.(false)
+          if (serial) this.awake(false)
           resolveEnd(r)
           return
         }
@@ -2614,14 +2874,14 @@ export class MachineClient implements MachineService {
         this.lastRun = before.lastRun
         this.lastAbout = before.lastAbout
       }
-      // the last program too, unless another job's came since
-      if (untraced && this.lastProgram?.jobId === jobId) this.lastProgram = before.lastProgram
+      // the last program too (DF1649: of any run), unless another job's came since
+      if (this.lastProgram?.jobId === jobId) this.lastProgram = before.lastProgram
       this.takeEdits()
       return Err(r.unwrapErr())
     }
     if (untraced) {
       this.untracedSince = true
-      if (serial && this.job === job) this.opts.keepAwake?.(true)
+      if (serial && this.job === job) this.awake(true)
       return Ok({ ended })
     }
     this.untracedSince = false
@@ -2629,7 +2889,7 @@ export class MachineClient implements MachineService {
     // computer awake until it ends (docs/modes/run-recovery.md#what-dfyom-keeps)
     if (serial && this.record?.jobId === jobId && this.record.recorder.state === 'running') {
       this.record.journaled = true
-      this.opts.keepAwake?.(true)
+      this.awake(true)
       // RC6: the original program first, so the start's journal finds it after a crash
       const original = about?.origin?.resumed?.lines ?? program.lines
       this.opts.journal?.saveProgram?.(original)
@@ -3026,7 +3286,7 @@ export class MachineClient implements MachineService {
           this.log.warn({ ...m.data }, 'machine connection lost')
           this.recorder(this.job?.jobId)?.flag('connectionLost')
           this.markLost()
-          const duringRun = this.job !== undefined
+          const reconnect = this.job !== undefined || this.calibratingReal()
           // DF342: the virtual machine's host stays for the reconnect: it keeps the simulated
           // stock (its cuts, pose and findings), as a real cable drop moves neither. Only an
           // open one: a loss while connecting (and every serial loss) ends the host, as before,
@@ -3034,6 +3294,7 @@ export class MachineClient implements MachineService {
           const keep = this.conn?.state === 'open' && this.conn.target === 'virtual'
           this.conn = undefined
           this.heads.drop()
+          this.dropLimits()
           this.hostStatus = undefined
           this.step = undefined
           this.reserved = undefined
@@ -3043,8 +3304,9 @@ export class MachineClient implements MachineService {
             host.handle.terminate()
           }
           this.takeEdits()
-          // DF129 RC4: lost during a run: reconnect by itself (never otherwise)
-          if (duringRun) this.startReconnect()
+          // DF129 RC4: lost during a run: reconnect by itself; DF1680: a calibration too, whose
+          // limits are off until then (never otherwise)
+          if (reconnect) this.startReconnect()
           this.notify()
           return
         }
@@ -3065,7 +3327,10 @@ export class MachineClient implements MachineService {
   private onExit(host: Host, code: number | null): void {
     if (host !== this.host) return
     const e = hostExited(code)
-    const lostRun = !host.expectExit && this.conn !== undefined && this.job !== undefined
+    const lostRun =
+      !host.expectExit &&
+      this.conn !== undefined &&
+      (this.job !== undefined || this.calibratingReal())
     if (!host.expectExit && this.conn !== undefined) {
       this.log.error({ err: e.toJSON() }, 'machine host exited unexpectedly')
       this.markLost()
@@ -3074,11 +3339,12 @@ export class MachineClient implements MachineService {
     this.drop(host, e)
     this.conn = undefined
     this.heads.drop()
+    this.dropLimits()
     this.hostStatus = undefined
     this.step = undefined
     this.reserved = undefined
     this.takeEdits()
-    // DF129 RC4: the host died during a run: reconnect by itself
+    // DF129 RC4: the host died during a run (DF1680: or a calibration): reconnect by itself
     if (lostRun) this.startReconnect()
     this.notify()
   }
@@ -3121,6 +3387,7 @@ export class MachineClient implements MachineService {
     const host = this.host
     this.conn = undefined
     this.heads.drop()
+    this.dropLimits()
     this.hostStatus = undefined
     this.step = undefined
     if (host !== undefined) {

@@ -64,6 +64,7 @@ import {
   manualSpindle,
   planRunInfo,
   setupInstructions,
+  setupPlacement,
   resumeChanges,
   resumePoints,
   withoutIdle,
@@ -112,6 +113,7 @@ import {
   useLaserSafety,
 } from './LaserHead'
 import { BeamZeroRow } from './LaserAim'
+import { limitsGate } from './LimitsNotice'
 import { SetXyZeroDialog } from './SetXyZeroDialog'
 import { CheckAlignmentDialog } from './CheckAlignmentDialog'
 import { OutlineRow, OutlineTraceDialog } from './OutlineTraceDialog'
@@ -127,6 +129,8 @@ import { DockTabShown } from '../../shell/dock-tab-shown'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { refusalLines, softLimitText } from './soft-limits'
 import { PieceChoice, pieceGate } from './PieceChoice'
+import { AlignmentWait, useAligned } from './AlignmentWait'
+import { goesOnWithRun } from '../../../../core/run/alignment'
 import { OtherZeroCheck, useOtherZero } from './OtherZero'
 import { PreflightZeroMoved } from './ZeroDiffers'
 import { AirPassSettings, airPassFailure, CutFindings, RunKindChoice } from './AirPass'
@@ -409,6 +413,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       planChosen: plan !== undefined,
       roundBar: stored !== undefined && onUnsupportedStock(stored),
     }).start ??
+    limitsGate(status) ??
     laserGate(status) ??
     realGate ??
     (allCut ? m.allCutGate(info.setup.name) : null)
@@ -473,11 +478,24 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const marked = useMarkedCut(plan, info?.setup.id, !air && !allCut)
   const otherZero = useOtherZero(plan?.id, allCut ? undefined : info?.setup.id, current)
   const overcut = useOvercutAnswer(current, open)
+  // DF1669: as the setup change does; going on with a run that stopped only suggests it
+  const { points: alignPoints, aligned } = useAligned(plan, info?.setup.id)
+  const piece = useRun((s) => s.piece)
+  const goesOn =
+    plan !== undefined &&
+    info !== undefined &&
+    goesOnWithRun(status, plan.id, info.setup.id, {
+      from: byOperation ? from?.from : undefined,
+      fromLine: byOperation ? undefined : start.line,
+      piece,
+      airPass: air ? {} : undefined,
+    })
   const passed = current?.state === 'done' && current.findings.length === 0
   // UXR8: what blocks the start, and what the dialog's own sections still ask
   const blocker = machineGate ?? findingsGate(current, status)
   const question =
     unmapped ??
+    (aligned || goesOn || allCut ? null : runMessages.setupChange.align.pending) ??
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
       : null) ??
@@ -750,6 +768,20 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
             }
           : {})}
       />
+      {plan === undefined || info === undefined || allCut ? null : (
+        <AlignmentWait
+          planId={plan.id}
+          setupId={info.setup.id}
+          points={alignPoints}
+          zeroPoint={setupPlacement(plan, info.setup.id, units)?.zeroPoint}
+          suggested={goesOn}
+          reasonId={whyId}
+          onAlign={() => {
+            a.setPreflightOpen(false)
+            a.showAlignPanel()
+          }}
+        />
+      )}
       <PieceChoice units={units} startIn={info?.setup.id} />
       {plan === undefined ? null : <MarkedCutCheck marked={marked} doc={doc} plan={plan} />}
       <PreflightZeroMoved check={current} now={status.workZero} units={units} />

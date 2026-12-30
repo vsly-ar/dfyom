@@ -84,13 +84,14 @@ import { useRunPlan } from './run-plan'
 import { firstRunSetup, runnablePlans } from './plan-info'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis } from './run-store'
 import { LaserConnectionNotices } from './LaserHead'
+import { LimitsNotice } from './LimitsNotice'
 import { SerialPicker, SettingsWarning } from './SerialPicker'
 import { ConnectionLibraryDiffers } from './ConnectionLibraryDiffers'
 import { RunOperations } from './RunOperations'
 import { RunOverrides } from './RunOverrides'
 import { RunReset } from './RunReset'
 import { SetupTools } from './RunTools'
-import { alertKey, useAlertRoom } from './alert-room'
+import { alertKey, noticeKey, useAlertRoom } from './alert-room'
 import { useFold, useRunPanels, useRunView } from './run-view'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
 import { ReasonChip, useReasons } from './ReasonChip'
@@ -463,19 +464,23 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const simulating = connected && isSimulating(status)
   const livePanels = useRunPanels()
   // an alert moves nothing under the pointer (alert-room.ts)
-  const { layout, scroller, roomRef, alertsRef, onAlertClick } = useAlertRoom(alertKey(status), {
-    panels: livePanels,
-    homingNext: connected && (!status.homed || status.alarm !== undefined),
-    homingInView: connected && !status.homed && status.alarm === undefined,
-    // DF1674 RS1: connected to a machine the section folds to its row (a simulation's holds its
-    // time scale and Restart: open, but not in a run, where the list needs the height); the
-    // user's own choice lasts until the connection changes
-    connectionShown:
-      !connected ||
-      (connectionOpen ?? (simulating && (livePanels.simulation || needsHoming(status)))),
-    jogPinned: jogPinned(status),
-    overrides: connected,
-  })
+  const { layout, scroller, roomRef, alertsRef, onAlertClick } = useAlertRoom(
+    alertKey(status),
+    noticeKey(status),
+    {
+      panels: livePanels,
+      homingNext: connected && (!status.homed || status.alarm !== undefined),
+      homingInView: connected && !status.homed && status.alarm === undefined,
+      // DF1674 RS1: connected to a machine the section folds to its row (a simulation's holds its
+      // time scale and Restart: open, but not in a run, where the list needs the height); the
+      // user's own choice lasts until the connection changes
+      connectionShown:
+        !connected ||
+        (connectionOpen ?? (simulating && (livePanels.simulation || needsHoming(status)))),
+      jogPinned: jogPinned(status),
+      overrides: connected,
+    },
+  )
   const { panels, homingNext, homingInView, connectionShown } = layout
   // alpha UXR7: homing is the next step once connected (or after a lost position): in view, and
   // back where it was after it. Not in an alarm: its panel and Reset are above the scroller, and the
@@ -656,6 +661,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           <DoorPanel status={status} />
           <LostConnectionWarning status={status} />
           <ReconnectStatus status={status} onStop={() => void a.reconnect('cancel')} />
+          {/* DF1680: a safety notice: also with Connection folded and in a run */}
+          <LimitsNotice />
         </div>
       </div>
       <div

@@ -129,6 +129,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1648](backlog/design.md#df1648) · S4 · Design · later · Tab positions of a split part are dropped on its pieces
 
+- [DF1685](backlog/design.md#df1685) · S3 · Design · alpha 6 · The edge picker shows a shared edge too short
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -224,6 +226,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1646](backlog/plan.md#df1646) · S4 · Plan · later · A grouped "Past the travel" card has no ways out
 
 - [DF1672](backlog/plan.md#df1672) · S2 · Plan · alpha 6, being built · Applying plan changes and rebuilding toolpaths freezes the app
+
+- [DF1687](backlog/plan.md#df1687) · S3 · Plan · alpha 6 · Run asks for the plan's findings every second while a comparison runs
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -329,13 +333,11 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1496](backlog/toolpaths.md#df1496) · S3 · Toolpaths · later · A tapered ball stays its full shank radius off a wall that rises only a little over the slope
 
-- [DF1670](backlog/toolpaths.md#df1670) · S1 · Toolpaths · alpha 6, being built · A chamfer on several top edges cut into a pocket floor, with no finding
-
-- [DF1671](backlog/toolpaths.md#df1671) · S1 · Toolpaths · alpha 6, being built · A chamfer shown in the 3D model was mostly not cut
-
 - [DF1677](backlog/toolpaths.md#df1677) · S3 · Toolpaths · alpha 6, design first · Sloped tabs, on by default
 
 - [DF1678](backlog/toolpaths.md#df1678) · S2 · Toolpaths · alpha 6, design first · Metal: open the profile right through beside each tab before the break-through
+
+- [DF1683](backlog/toolpaths.md#df1683) · S2 · Toolpaths · alpha 6 · Other pointed tips may still touch a finished floor
 
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 
@@ -403,11 +405,13 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1645](backlog/run.md#df1645) · S4 · Run · later · Small things in the tool-change window
 
-- [DF1649](backlog/run.md#df1649) · S3 · Run · alpha 6 · A start the machine refuses drops the last run's program from the gCode panel
-
-- [DF1650](backlog/run.md#df1650) · S3 · Run · alpha 6 · After a crash the last run lacks what it finished
-
 - [DF1651](backlog/run.md#df1651) · S3 · Run · alpha 6 · Go to: pick X and Y in the view, snapping as the Coordinates tool does
+
+- [DF1653](backlog/run.md#df1653) · S4 · Run · alpha 6 · A stopped run counts a little more as finished after a restart
+
+- [DF1654](backlog/run.md#df1654) · S4 · Run · alpha 6 · After a crash the resume may say "reordered" for nothing
+
+- [DF1659](backlog/run.md#df1659) · S3 · Run · alpha 6 · After a power loss the marks that run made in Design are not listed
 
 - [DF1662](backlog/run.md#df1662) · S2 · Run · alpha 6 · A character lost on the serial line could change a number in a jog
 
@@ -417,15 +421,13 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1667](backlog/run.md#df1667) · S4 · Run · alpha 6 · G and Ctrl/Cmd+G don't open Go to while the floating Jog panel is open
 
-- [DF1668](backlog/run.md#df1668) · S1 · Run · alpha 6, being built · A sleep key puts the computer to sleep during a run
-
-- [DF1669](backlog/run.md#df1669) · S2 · Run · alpha 6, being built · Resuming after an alarm is held up by the alignment
-
 - [DF1673](backlog/run.md#df1673) · S3 · Run · alpha 6, design accepted · Anchor mark: a shallow mark to find X and Y zero again
 
 - [DF1674](backlog/run.md#df1674) · S3 · Run · alpha 6, RS1–RS4 built, full e2e run to do · Active run state, and the panels of Run in a better order
 
 - [DF1675](backlog/run.md#df1675) · S2 · Run · alpha 6, confirming built (RS7), RS8 left · Set the current tool and confirm its Z0, to skip a needless tool change
+
+- [DF1679](backlog/run.md#df1679) · S3 · Run · alpha 6 · Right after a hard limit the status still says homed
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
@@ -513,7 +515,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1590](backlog/app.md#df1590) · S3 · App · later · No command compares two programs or plans
 
-- [DF1647](backlog/app.md#df1647) · S3 · App · alpha 6 · A failed check may still name the wrong reason outside the export
+- [DF1655](backlog/app.md#df1655) · S4 · App · alpha 6 · Some refusals still show hints meant for agents
+
+- [DF1684](backlog/app.md#df1684) · S3 · App · alpha 6 · The log does not say which operation had no toolpath
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
@@ -544,6 +548,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1657](backlog/tests.md#df1657) · S4 · Tests · alpha 6 · A joints test comes close to its time limit
 
 - [DF1666](backlog/tests.md#df1666) · S4 · Tests · alpha 6 · The test windows run outside the memory and CPU limits of the test jobs
+
+- [DF1686](backlog/tests.md#df1686) · S3 · Tests · alpha 6 · The "E2 exit" enclosure test is near its time limit
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 

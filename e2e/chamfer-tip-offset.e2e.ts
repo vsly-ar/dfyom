@@ -1,7 +1,7 @@
 // The V-bit chamfer's Tip offset (hardening DF886) in the built app, hidden like every window: a
 // pocket's rim chamfered 1 × 45° on a 2 mm deep pocket shows Tip offset 0.5 mm (the default) in
 // the chamfer pass; a 1.2 mm deep pocket leaves 0.2 mm of air under the bevel, so the field shows
-// 0.2 mm. With DFYOM_DF886_SHOTS=<dir> it writes one capture of the field (1280 × 800).
+// 0.1 mm (halfway to the floor). With DFYOM_DF886_SHOTS=<dir> it writes one capture of the field (1280 × 800).
 // Doc: docs/modes/edge-chamfers.md#tip-offset-df886
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -117,12 +117,12 @@ test('DF886: the chamfer pass shows Tip offset, 0.5 mm by default @plan', async 
   }
 })
 
-test('DF886: a pocket floor 0.2 mm under the bevel makes it 0.2 mm @plan', async ({ dfyom }) => {
+test('DF886: a pocket floor 0.2 mm under the bevel makes it 0.1 mm @plan', async ({ dfyom }) => {
   test.setTimeout(120_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 800 })
   await chamferPlan(page, '1.2')
   const pass = await chamferPass(page)
-  await expect(pass.getByLabel('Tip offset', { exact: true })).toHaveValue(/^0\.2\b/)
+  await expect(pass.getByLabel('Tip offset', { exact: true })).toHaveValue(/^0\.1\b/)
 })

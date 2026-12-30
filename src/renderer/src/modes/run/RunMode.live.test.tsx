@@ -5,6 +5,7 @@
 // Doc: docs/modes/run-v0.1.md#the-windows-pace-df690
 import { screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { expectNoAxeViolations } from '../../test/render'
 import { connectAndHome, machineGroup, renderRun } from './run-mode.fixture'
 
 /** Renders of each reader, counted by a hook or component only it uses. */
@@ -85,6 +86,18 @@ describe('a push in Run (DF906)', () => {
     }
     expect(renders.inspector).toBe(0)
     expect(renders.navigator).toBe(0)
+  })
+
+  // docs/modes/run-recovery.md#sleep-keys-and-menus-df1668
+  it('that says the sleep lock was refused shows it in the run, and goes when it is had', async () => {
+    const t = await running()
+    const said = () => within(t.inspector).queryByText('Sleep key not blocked')
+    expect(said()).toBeNull()
+    t.machine.push({ job: { ...JOB, canSleep: true } })
+    expect(said()).toBeVisible()
+    await expectNoAxeViolations()
+    t.machine.push({ job: JOB })
+    expect(said()).toBeNull()
   })
 
   it('that only counts lines and time leaves the 3D view alone; a move does not', async () => {

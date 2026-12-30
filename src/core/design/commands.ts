@@ -90,7 +90,7 @@ import {
 import { planesFromDTO } from './plane'
 import { carryReferences } from './reference-follow'
 import { frameBox, partFaceShift } from './workpiece'
-import { checkDisabledList, disabledState, dropDisabledWarnings } from './disabled'
+import { checkDisabledList, disabledState, dropDisabledWarnings, unitOfOperation } from './disabled'
 import { changedNotes, listedNotes, NotesArg, NotesDtoSchema } from './notes'
 import { checkCutList, cutMarksFor, withoutEarlierRuns } from './already-cut'
 import { baseOf, isFrozenRecord } from './frozen-memo'
@@ -2829,6 +2829,33 @@ function runCutEdges(
 }
 
 /**
+ * DF1688: the last run's plan operations that machined the units `list` takes off part `partId`'s
+ * already-cut list, by the plan's design copy. The run takes note before the change is stored; if
+ * that then fails, a mark is missing at most.
+ * Doc: docs/modes/cut-state.md#over-a-crash-df1688
+ */
+function clearedOperations(
+  draft: Draft<ProjectDoc>,
+  partId: string,
+  list: readonly string[],
+  ctx: CommandContext,
+): string[] {
+  const gone = new Set((draft.parts[partId]?.alreadyCut ?? []).filter((id) => !list.includes(id)))
+  const planId = ctx.services.machine?.status().operationRecord?.plan?.planId
+  const plan = planId === undefined || gone.size === 0 ? undefined : draft.plans[planId]
+  const view = plan === undefined ? undefined : partPlanView(baseOf(plan), partId)
+  if (view === undefined) return []
+  const part = view.plan.design.part
+  return view.plan.setups.flatMap((s) =>
+    s.operations
+      .filter((o) =>
+        o.designOperationIds.some((d) => gone.has(d) || gone.has(unitOfOperation(part, d))),
+      )
+      .map((o) => o.id),
+  )
+}
+
+/**
  * `design.part.update`'s marks (DF135, cut-state.md#marking): part `partId`'s already-cut list
  * replaced by `alreadyCut`, its marks kept or made (by `cutByRun`'s plan, else by hand). One undo
  * step with the command that calls it. DF930: the run's plan may be a plan of several parts; the
@@ -2914,6 +2941,8 @@ function setCutList(
     ranWith(plannedCutter),
     (id) => left(id) === true,
   )
+  const cleared = clearedOperations(draft, partId, list, ctx)
+  if (cleared.length > 0) ctx.services.machine?.cutMarksCleared?.(cleared)
   if (list.length === 0) delete target.alreadyCut
   else if (!deepEqual(target.alreadyCut, list)) target.alreadyCut = list
   if (marks === undefined) delete target.alreadyCutMarks

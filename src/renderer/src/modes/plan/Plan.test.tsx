@@ -768,7 +768,7 @@ describe('Plan mode', () => {
       await t.user.click(exportButton)
       const check = await screen.findByRole('dialog')
       expect(within(check).getByText(said)).toBeVisible()
-      expect(check).not.toHaveTextContent('do not fit this operation')
+      expect(check).not.toHaveTextContent('A check of the plan failed')
       await t.user.keyboard('{Escape}')
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     }

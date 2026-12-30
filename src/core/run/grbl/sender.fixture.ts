@@ -255,6 +255,77 @@ export class ScriptedTransport implements ControllerTransport {
   }
 }
 
+/**
+ * A link to the virtual machine on which every answer takes `lagMs` of clock time (a USB serial
+ * round trip; the pins and the position are read when the `?` arrives), `keep` loses lines and
+ * `stall` holds everything both ways, as a computer that stands still does (DF1658).
+ */
+export class SlowLink implements ControllerTransport {
+  lagMs = 0
+  /** Whether a line from the controller reaches DFYOM. */
+  keep: (line: string) => boolean = () => true
+  /** Every line and real-time byte written (`?`, `0x85`), with its time. */
+  readonly written: { readonly at: number; readonly text: string }[] = []
+  /** Most `?` ever unanswered at once. */
+  mostOpen = 0
+  private open = 0
+  private stalledUntil = 0
+  private rx = ''
+  private readonly listeners = new Set<(b: Uint8Array) => void>()
+
+  constructor(
+    readonly inner: VirtualGrblTransport,
+    private readonly clock: VirtualClock,
+  ) {
+    inner.onData((b) => {
+      const parts = (this.rx + text(b)).split('\r\n')
+      this.rx = parts.pop() ?? ''
+      for (const l of parts)
+        if (this.keep(l))
+          this.clock.schedule(Math.max(this.clock.now() + this.lagMs, this.stalledUntil), () =>
+            this.deliver(l),
+          )
+    })
+  }
+
+  /** Nothing passes either way for `ms` (`Infinity`: the cable is out). */
+  stall(ms: number): void {
+    this.stalledUntil = this.clock.now() + ms
+  }
+
+  write(bytes: Uint8Array): AsyncAppResult<void> {
+    const t = text(bytes)
+    const byte = bytes[0] ?? 0
+    const shown = t.endsWith('\n') ? t.trimEnd() : byte > 0x7e ? `0x${byte.toString(16)}` : t
+    this.written.push({ at: this.clock.now(), text: shown })
+    if (t === '?') this.mostOpen = Math.max(this.mostOpen, ++this.open)
+    if (this.clock.now() >= this.stalledUntil) return this.inner.write(bytes)
+    if (this.stalledUntil < Infinity)
+      this.clock.schedule(this.stalledUntil, () => void this.inner.write(bytes))
+    return Promise.resolve(Ok(undefined))
+  }
+
+  onData(listener: (bytes: Uint8Array) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  close(): AsyncAppResult<void> {
+    return this.inner.close()
+  }
+
+  private deliver(line: string): void {
+    if (this.clock.now() < this.stalledUntil) {
+      if (this.stalledUntil < Infinity)
+        this.clock.schedule(this.stalledUntil, () => this.deliver(line))
+      return
+    }
+    if (line.startsWith('<')) this.open--
+    const b = Uint8Array.from(`${line}\r\n`, (c) => c.charCodeAt(0))
+    for (const l of [...this.listeners]) l(b)
+  }
+}
+
 /** The GRBL handshake answers for a ScriptedTransport (banner already sent by the test). */
 export function answerHandshake(t: ScriptedTransport, version = '1.1h.20190830'): void {
   t.onWrite = (w) => {

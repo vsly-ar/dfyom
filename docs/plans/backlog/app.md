@@ -120,9 +120,13 @@ Rest of AI14 ([use.md](../alpha/use.md)): each command names its codes itself.
 
 Found 2026-12-28 by a trial run of an agent that did not know the app. "What changed?" after an edit was answered with `diff`.
 
-### DF1647
+### DF1655
 
-The general sentence of `plan.check` ("The tool or the cutting values do not fit this operation") is shown for any refusal without its own words. DF1638 fixed the export dialog; other places, such as generating toolpaths, are not checked.
+`errorSentence` (DF1647) strips operation ids and agents' commands in brackets from a refusal, but not argument names such as "(items)" in the messages of arranging clamps (`src/core/plan/workholding/commands.ts`). Found by reading the code.
+
+### DF1684
+
+"toolpath generation failed" has the step and the message but not the operation, nor whether it was a trial in the background. A failure in the log of 2026-12-28 could therefore only be guessed at. Goal: operation, setup and trial or not, in the line.
 
 ### U9
 

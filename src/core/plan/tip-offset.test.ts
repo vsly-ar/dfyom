@@ -183,11 +183,15 @@ describe('chamfer tip offset in a plan (DF886)', () => {
     expect(tight.view().strategy).toMatchObject({ tipOffsetUsed: 0, tipOffsetLimit: 'narrow' })
   })
 
-  it('a blind pocket floor 0.2 mm under the bevel: 0.2 mm, the tip at the floor', async () => {
+  it('a blind pocket floor 0.2 mm under the bevel: 0.1 mm, the tip clear of the floor', async () => {
     const t = await chamferPlan(pocket('1.2'))
     expect(t.view().strategy).toMatchObject({ tipOffsetLimit: 'air' })
-    expect(Number(t.view().strategy['tipOffsetUsed'])).toBeCloseTo(0.2, 9)
-    expect(await t.lowest()).toBeCloseTo(-1.2, 6)
+    expect(Number(t.view().strategy['tipOffsetUsed'])).toBeCloseTo(0.1, 9)
+    expect(await t.lowest()).toBeCloseTo(-1.1, 6)
+    // a floor exactly where the asked 0.5 mm would put the tip: 0.2 mm above it
+    const at = await chamferPlan(pocket('1.5'))
+    expect(at.view().strategy).toMatchObject({ tipOffsetLimit: 'air' })
+    expect(await at.lowest()).toBeCloseTo(-1.3, 6)
   })
 
   it('a through outline on tabs: never deeper into a tab than before', async () => {

@@ -21,6 +21,16 @@ export function alertKey(s: SettledStatus): string {
   return parts.filter((p) => p !== '').join(' ')
 }
 
+/** The limits notice (DF1680): over the content like an alert, but it changes no section's layout. */
+export const noticeKey = (s: SettledStatus): string =>
+  !isConnected(s)
+    ? ''
+    : s.pendingRestore !== undefined
+      ? 'left'
+      : s.limitsOff !== undefined
+        ? 'found'
+        : ''
+
 /** A click so soon after an alert came up under the pointer was meant for what lay there. */
 export const ALERT_CLICK_MS = 1000
 
@@ -58,7 +68,7 @@ export interface AlertRoom {
   readonly onAlertClick: (e: MouseEvent) => void
 }
 
-export function useAlertRoom(key: string, live: AlertLayout): AlertRoom {
+export function useAlertRoom(key: string, notice: string, live: AlertLayout): AlertRoom {
   const [inside, setInside] = useState(false)
   const [seen, setSeen] = useState(key)
   /** The layout before the alert, while it is held. */
@@ -91,6 +101,9 @@ export function useAlertRoom(key: string, live: AlertLayout): AlertRoom {
   useEffect(() => {
     if (key !== '' && pointer.current) cameAt.current = performance.now()
   }, [key])
+  useEffect(() => {
+    if (notice !== '' && pointer.current) cameAt.current = performance.now()
+  }, [notice])
 
   return {
     layout: held ?? live,

@@ -59,8 +59,13 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
   const record = useRun((s) => s.status.operationRecord)
   useEffect(() => {
     if (running || lastRun === undefined || doc === undefined) return
+    // DF1652: "The machine lost power" takes back what an offer still on screen counted on
+    const claimed =
+      (lastRun.finished?.length ?? 0) +
+      (record?.operations.filter((e) => e.status === 'completedStopped').length ?? 0)
+    const takenBack = state?.kind === 'offer' && claimed < state.claimed
     // decided once; a pending resume is decided again once it is gone (Dismiss)
-    if (state?.jobId === lastRun.jobId && state.kind !== 'waiting') return
+    if (state?.jobId === lastRun.jobId && state.kind !== 'waiting' && !takenBack) return
     const plan = lastRun.planId === undefined ? undefined : doc.plans[lastRun.planId]
     const live = livePart(doc, lastRun.planId)
     // DF248: the project's setting decides whether a run to the end marks by itself
@@ -84,6 +89,7 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
         partId: live?.id ?? '',
         planId: r.planId,
         units: r.units,
+        claimed,
         ...(r.kind === 'offer' && r.partial !== undefined ? { partial: r.partial } : {}),
         ...(r.skins === undefined ? {} : { skins: r.skins }),
         ...(r.kind === 'offer' && r.done === true ? { done: true as const } : {}),

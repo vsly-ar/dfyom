@@ -84,7 +84,7 @@
 }
 
 /* the reconnect status stays there as a live region */
-.alerts:not(:has(.alarmPanel)) {
+.alerts:not(:has(.alarmPanel, .settingsWarning)) {
   padding: 0;
   border: 0;
 }

@@ -6,6 +6,7 @@ import {
   alignmentGate,
   confirmStep,
   entryTo,
+  goesOnWithRun,
   pointerMoves,
   pointerReady,
   reconcileStep,
@@ -90,5 +91,47 @@ describe('alignment step', () => {
     expect(reconcileStep(step, status({ connection: { state: 'closed' } }))).toBeUndefined()
     // a setup without points has no gate
     expectOk(alignmentGate(undefined, 'p', { ...setup, alignment: [] }, status(), 'w'))
+  })
+
+  // docs/modes/alignment.md#going-on-with-a-stopped-run-df1669
+  it('DF1669: a start goes on with a stopped run only inside it, on its piece and machine', () => {
+    type Status = Parameters<typeof goesOnWithRun>[0]
+    const run = (over: object = {}, target: 'serial' | 'virtual' = 'serial'): Status => ({
+      connection: { state: 'open', target, timeScale: 1 },
+      lastRun: {
+        jobId: 'j',
+        planId: 'p',
+        setupId: 's',
+        outcome: 'failed',
+        real: true,
+        ...over,
+      } as NonNullable<Status['lastRun']>,
+    })
+    const goes = (status: Status, start: Parameters<typeof goesOnWithRun>[3]) =>
+      goesOnWithRun(status, 'p', 's', start)
+    expect(goes(run(), { from: 'op' })).toBe(true)
+    expect(goes(run(), { fromLine: 40, piece: 'same' })).toBe(true)
+    expect(goes(run({ outcome: 'stopped' }), { from: 'op' })).toBe(true)
+    // from the beginning, a new piece, an air pass
+    expect(goes(run(), {})).toBe(false)
+    expect(goes(run(), { from: 'op', piece: 'new' })).toBe(false)
+    expect(goes(run(), { fromLine: 40, airPass: {} })).toBe(false)
+    // a finished run, another setup or plan, a simulated run before a real one
+    expect(goes(run({ outcome: 'done' }), { from: 'op' })).toBe(false)
+    expect(goes(run({ setupId: 't' }), { from: 'op' })).toBe(false)
+    expect(goes(run({ planId: 'q' }), { from: 'op' })).toBe(false)
+    expect(goes(run({}, 'virtual'), { from: 'op' })).toBe(false)
+    // an operation stopped before, by the record alone (after a restart)
+    const record = {
+      key: 'k',
+      jobId: 'j',
+      operations: [{ status: 'stopped' }],
+      plan: { planId: 'p', setupId: 's' },
+      real: true,
+    } as unknown as NonNullable<Status['operationRecord']>
+    const { connection } = run()
+    expect(goes({ connection, operationRecord: record }, { from: 'op' })).toBe(true)
+    const done = { ...record, operations: [{ status: 'done' }] } as unknown as typeof record
+    expect(goes({ connection, operationRecord: done }, { from: 'op' })).toBe(false)
   })
 })

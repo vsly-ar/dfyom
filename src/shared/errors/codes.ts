@@ -360,8 +360,9 @@ export const ERROR_CODES = {
   // Plan mode (task 2.10): docs/modes/plan-v0.1.md#toolpath-generators-task-210
   'plan.check': {
     severity: 'warn',
-    title: 'Tool or values do not fit',
-    userMessage: 'The tool or the cutting values do not fit this operation.',
+    // the reason is the error's own message: `errorSentence` (DF1647)
+    title: 'Plan check failed',
+    userMessage: 'A check of the plan failed. Its errors are listed in Plan.',
     retryable: false,
   },
   // Automatic workholding arrangement (v0.4-llm-first W6): docs/modes/workholding.md#automatic-arrangement-w6

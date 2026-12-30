@@ -214,6 +214,8 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
        * (`run.job.continue { keepTool }`, docs/modes/run-air-pass.md#keep-this-tool-ap2).
        */
       mayKeepTool: z.literal(true).exactOptional(),
+      /** DF1668: a real run on Linux without the lock on sleep keys and menus (docs/modes/run-recovery.md#sleep-keys-and-menus-df1668). */
+      canSleep: z.literal(true).exactOptional(),
       /** The operation of the line being acknowledged (M7). */
       planOperationId: z.string().exactOptional(),
       /**
@@ -296,10 +298,10 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
    */
   keptToolSetter: KeptSetterSchema.exactOptional(),
   /**
-   * Hardening DF237: an interrupted work area calibration's `$20`/`$21` that this connection did
-   * not write back by itself (recorded on another machine or connection, or the write failed):
-   * the values to write, the lines and when the calibration started;
-   * `run.workArea.restoreSettings` writes them (docs/modes/run.md#work-area-calibration-df221).
+   * Hardening DF237: an interrupted work area calibration's `$20`/`$21` that are not written back
+   * (yet, or because the record may be another machine's): the values to write, the lines and when
+   * the calibration started. Nothing moves until `run.workArea.restoreSettings` writes or keeps them
+   * (docs/modes/run.md#limits-left-off-df1680).
    */
   pendingRestore: z
     .object({
@@ -309,6 +311,20 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
       }),
       lines: z.array(z.string().max(20)).min(1).max(2),
       at: z.string().max(40),
+    })
+    .exactOptional(),
+  /**
+   * DF1682: limits that are off in this real controller and were on before (in the library machine
+   * or at an earlier connection): the values that turn them on. A notice only, nothing waits for
+   * it; `run.settings.write` turns them on, `run.workArea.restoreSettings { keep }` ends it
+   * (docs/modes/run.md#limits-found-off-df1682).
+   */
+  limitsOff: z
+    .object({
+      settings: z.object({
+        '20': z.number().finite().exactOptional(),
+        '21': z.number().finite().exactOptional(),
+      }),
     })
     .exactOptional(),
   /**
@@ -483,6 +499,12 @@ export interface MachineService {
    * `status()` (size). Undefined without a finished plan run, and after a restart of the app.
    */
   lastCutEdges?(): LastCutEdges | undefined
+  /**
+   * DF1688: the already-cut marks of these plan operations of the last (or the running) run were
+   * taken back in Design: those it had finished are not marked by a run that resumes it. Optional:
+   * test fakes. Doc: docs/modes/cut-state.md#over-a-crash-df1688
+   */
+  cutMarksCleared?(planOperationIds: readonly string[]): void
   onStatus(listener: (s: RunStatus) => void): () => void
   /**
    * The usable minimum spindle speed (rpm, the profile's `spindle.minSpeed`) of the machine the
@@ -572,6 +594,11 @@ export interface MachineService {
    */
   readonly stopsAsked?: number
   /**
+   * DF1660: how many jogs the controller did not confirm so far: a command that waited in the queue
+   * meanwhile is dropped (`droppedByLostJog`). Optional: test fakes.
+   */
+  readonly jogsLost?: number
+  /**
    * DF1229: a library machine was edited (`followLibrary`): the connection made for it takes the
    * new values, at once or when what is under way ends. Optional: test fakes.
    * Doc: docs/modes/run-machine.md#edits-of-the-connected-machine-df1229
@@ -591,6 +618,11 @@ export interface MachineService {
    * controller left as it is (docs/modes/run-laser.md#the-restore). Optional: test fakes.
    */
   headRestore?(restore: boolean): AsyncAppResult<void>
+  /**
+   * DF1680, DF1682: the `pendingRestore` or `limitsOff` is not written: the controller stays as it is
+   * (docs/modes/run.md#limits-left-off-df1680). Optional: test fakes.
+   */
+  keepLimits?(): AsyncAppResult<void>
   setTimeScale(scale: TimeScale): AsyncAppResult<void>
   /**
    * DF78: the alignment step of the open connection (docs/modes/alignment.md#state). Every status

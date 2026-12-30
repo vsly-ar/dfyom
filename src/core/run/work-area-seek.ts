@@ -15,15 +15,19 @@ import { BACK_OFF_FEED } from './back-off'
 import { machineTopZ } from './goto'
 import { homedPosition, homesNegative, travelRange, type Envelope } from './grbl/envelope'
 import { alarmText, limitSwitches } from './grbl/status'
+import { isJogUnconfirmed } from './jog-unconfirmed'
 import {
   SEEK_APPROACH_EXTRA_MM,
   SEEK_BOUND_EXTRA_MM,
   SEEK_BOUND_FACTOR,
   SEEK_HOME_EXTRA_MM,
+  SEEK_LEASH_STEP,
   SEEK_POLL_MS,
   seekAxisResult,
   seekBackOffMm,
+  seekFarFeed,
   seekFeeds,
+  seekLeashMm,
   seekOrder,
   seekRapidFeed,
   seekRapidMargin,
@@ -45,7 +49,10 @@ export interface SeekPortStatus {
 export interface SeekPort {
   /** A status report requested now. */
   status(): Promise<AppResult<SeekPortStatus>>
-  /** One line to its `ok` (`$J=`, `$20=0`). */
+  /**
+   * One line to its `ok` (`$J=`, `$20=0`). A `$J=` whose `ok` was lost while the connection still
+   * works fails with `isJogUnconfirmed`, the machine standing (DF1660).
+   */
   command(line: string): Promise<AppResult<readonly string[]>>
   /** After a critical alarm (1, 2): the reset GRBL needs before it answers again, and its restart. */
   resetCritical(): Promise<AppResult<void>>
@@ -152,6 +159,12 @@ export async function runWorkAreaSeek(
     })
   }
 
+  /** The axis of `watch` whose switch a report shows closed. */
+  const closed = (s: SeekPortStatus, watch: readonly number[]) => {
+    const pins = limitSwitches(s.pins)
+    return watch.find((i) => pins.includes('XYZ'[i] as 'X' | 'Y' | 'Z'))
+  }
+
   /** Polls until the machine stands (Idle or Alarm), at most `ms`. */
   async function stopped(ms = 10_000): Promise<AppResult<SeekPortStatus>> {
     const deadline = port.now() + ms
@@ -166,9 +179,13 @@ export async function runWorkAreaSeek(
   }
 
   /**
-   * One jog of the axes of `targets` (`[axis, machine target]`, one or two) at `feed`, watching
+   * A move of the axes of `targets` (`[axis, machine target]`, one or two) at `feed`, watching
    * the pins of `watch` in a fresh report every `SEEK_POLL_MS`; the first report with one cancels
-   * the jog (DF267: the next axis rides along on a rapid, both pins watched).
+   * it (DF267: the next axis rides along on a rapid, both pins watched).
+   * DF1658: a watched move is sent as jogs that GRBL joins, each to at most the leash
+   * (`seekLeashMm`) past the last position reported with the switches open. A switch is never
+   * nearer than such a position, so without a report the axis stops by itself within the leash of
+   * it. A late report is an older position: it only makes the leash shorter.
    */
   async function moveAxes(
     targets: readonly (readonly [number, number])[],
@@ -178,14 +195,55 @@ export async function runWorkAreaSeek(
     const before = await port.status()
     if (before.isErr()) return Err(before.unwrapErr())
     const from = before.unwrap().mpos
-    const words = targets.map(([i, t]) => `${'XYZ'[i]!}${fmt(t)}`).join(' ')
-    const jog = await port.command(`$J=G21 G53 ${words} F${fmt(feed)}`)
-    // a jog refused in Alarm (error:8): the alarm is the reason
-    if (jog.isErr()) return alarm === undefined ? Err(jog.unwrapErr()) : alarmFail()
+    const pressed = closed(before.unwrap(), watch)
+    if (pressed !== undefined) return Ok({ hitAxis: pressed, hit: from[pressed]!, at: from })
     const length = Math.hypot(...targets.map(([i, t]) => t - from[i]!))
     const deadline = port.now() + (length / feed) * 60_000 * 2 + 10_000
+    /** At most this far past a position with the switches open, along the move. */
+    // (DF1681: each axis by its own share of the feed, on a move of two)
+    const leash = Math.min(
+      ...targets.flatMap(([i, t]) => {
+        const share = Math.abs(t - from[i]!) / length
+        if (!watch.includes(i) || !(share > 0)) return []
+        return [seekLeashMm(spec.settings, i, feed * share) / share]
+      }),
+    )
+    /** How far along the move the jogs sent so far go. */
+    let sent = 0
     let moving = false
     let polls = 0
+
+    /** Extends the move to the leash past `at` (switches open there), when that is worth a jog. */
+    const extend = async (at: Vec3): Promise<AppResult<void>> => {
+      // how far along the move `at` is: the axis least far on counts
+      const done = Math.min(
+        ...targets.map(([i, t]) =>
+          t === from[i] ? length : ((at[i]! - from[i]!) / (t - from[i]!)) * length,
+        ),
+      )
+      const next = Math.min(length, done + leash)
+      if (next <= sent || (next < length && next - sent < leash * SEEK_LEASH_STEP))
+        return Ok(undefined)
+      const words = targets
+        .map(
+          ([i, t]) =>
+            `${'XYZ'[i]!}${fmt(next === length ? t : from[i]! + ((t - from[i]!) * next) / length)}`,
+        )
+        .join(' ')
+      const jog = await port.command(`$J=G21 G53 ${words} F${fmt(feed)}`)
+      // a jog refused in Alarm (error:8): the alarm is the reason
+      if (jog.isErr() && alarm !== undefined) return alarmFail()
+      // its `ok` was lost and the machine stands (DF1660): the next report decides, then sent again
+      const unconfirmed = jog.isErr() && isJogUnconfirmed(jog.unwrapErr())
+      if (jog.isErr() && !unconfirmed) return Err(jog.unwrapErr())
+      sent = unconfirmed ? 0 : next
+      moving = false
+      polls = 0
+      return Ok(undefined)
+    }
+
+    const first = await extend(from)
+    if (first.isErr()) return Err(first.unwrapErr())
     for (;;) {
       if (spec.cancelled?.() === true) {
         port.jogCancel()
@@ -203,8 +261,7 @@ export async function runWorkAreaSeek(
         await stopped()
         return stateFail('the safety door opened: the calibration stopped', 'door')
       }
-      const pins = limitSwitches(s.pins)
-      const hitAxis = watch.find((i) => pins.includes('XYZ'[i] as 'X' | 'Y' | 'Z'))
+      const hitAxis = closed(s, watch)
       if (hitAxis !== undefined) {
         const hit = s.mpos[hitAxis]!
         const c = port.jogCancel()
@@ -216,13 +273,16 @@ export async function runWorkAreaSeek(
         return Ok({ hitAxis, hit, at: st.unwrap().mpos })
       }
       if (s.state.startsWith('Jog')) moving = true
-      else if (s.state === 'Idle' && (moving || polls >= 2)) return Ok({ at: s.mpos })
+      else if (s.state === 'Idle' && sent >= length && (moving || polls >= 2))
+        return Ok({ at: s.mpos })
       if (port.now() >= deadline) {
         port.jogCancel()
         await stopped()
         const letters = targets.map(([i]) => 'XYZ'[i]!).join('')
         return stateFail(`the ${letters} jog did not end in time`, 'seekTimeout')
       }
+      const more = await extend(s.mpos)
+      if (more.isErr()) return Err(more.unwrapErr())
       await port.pause(SEEK_POLL_MS)
     }
   }
@@ -287,6 +347,8 @@ export async function runWorkAreaSeek(
       dir,
       fast,
       slow,
+      /** Out toward the far switch (DF1681), and home again. */
+      out: seekFarFeed(spec.settings, i),
       rapid: seekRapidFeed(spec.settings, i, margin),
       margin,
       expected: travels.expected,
@@ -299,11 +361,11 @@ export async function runWorkAreaSeek(
 
   /** The home touch of each axis (step 1), MPos. */
   const homeTouch: Partial<Record<WorkAreaAxis, number>> = {}
-  /** DF267: axes whose rapid toward the far switch is done (they rode along, or met it). */
-  const rapidDone = new Set<WorkAreaAxis>()
+  /** DF267: axes whose first seek toward the far switch is done (they rode along, or met it). */
+  const outDone = new Set<WorkAreaAxis>()
 
-  /** DF267: where axis `a` rapids to toward its far switch: the expected switch less the margin. */
-  const farRapidTarget = (a: WorkAreaAxis, home: number) => {
+  /** DF267: where the first seek of axis `a` ends: the expected switch less the margin. */
+  const farSeekTarget = (a: WorkAreaAxis, home: number) => {
     const p = axisPlan(a)
     return home - p.dir * (p.expected - p.margin)
   }
@@ -350,9 +412,9 @@ export async function runWorkAreaSeek(
   }
 
   /**
-   * 2. The far switch (DF267: a rapid to the margin short of where it is expected, fast on to it,
+   * 2. The far switch (DF267, DF1681: the first seek to the margin short of where it is expected, on to it,
    * back off, slow) and 3. back to the home switch (rapid, fast, slow). `next`, an X/Y axis after
-   * an X/Y one, rapids toward its own far switch in the same jog as this axis's rapid home.
+   * an X/Y one, seeks toward its own far switch in the same jog as this axis's rapid home.
    */
   async function measure(
     a: WorkAreaAxis,
@@ -366,17 +428,17 @@ export async function runWorkAreaSeek(
     progress('far', a)
     let metAt: number | undefined
     let metFeed = p.fast
-    if (!rapidDone.has(a)) {
+    if (!outDone.has(a)) {
       const here = await pos(i)
       if (here.isErr()) return Err(here.unwrapErr())
-      const target = farRapidTarget(a, home)
+      const target = farSeekTarget(a, home)
       if (ahead(here.unwrap(), target, -dir)) {
-        const r = await move(i, target, p.rapid)
+        const r = await move(i, target, p.out)
         if (r.isErr()) return Err(r.unwrapErr())
-        // the switch nearer than expected: met at the rapid feed (its stop within half the margin)
+        // the switch nearer than expected: met on the first seek
         if (r.unwrap().hit !== undefined) {
           metAt = r.unwrap().hit
-          metFeed = p.rapid
+          metFeed = p.out
         }
       }
     }
@@ -459,8 +521,8 @@ export async function runWorkAreaSeek(
   }
 
   /**
-   * DF267: the rapid of axis plan `p` home to `target`, with `next` rapiding toward its far switch
-   * in the same jog when it may (its home touched, its rapid not done, more than 0.5 mm to go).
+   * DF267: the rapid of axis plan `p` home to `target`, with `next` seeking toward its far switch
+   * in the same jog when it may (its home touched, its first seek not done, more than 0.5 mm to go).
    * Answers the home switch's reading when it closed on the way (lost steps) and the feed.
    */
   async function rideAlong(
@@ -470,12 +532,16 @@ export async function runWorkAreaSeek(
   ): Promise<AppResult<{ hit?: number | undefined; feed: number }>> {
     const n = next === undefined ? undefined : axisPlan(next)
     const nHome = next === undefined ? undefined : homeTouch[next]
-    if (next !== undefined && n !== undefined && nHome !== undefined && !rapidDone.has(next)) {
+    if (next !== undefined && n !== undefined && nHome !== undefined && !outDone.has(next)) {
       const from = await pos(n.i)
       if (from.isErr()) return Err(from.unwrapErr())
-      const nTarget = farRapidTarget(next, nHome)
+      const nTarget = farSeekTarget(next, nHome)
+      const here = await pos(p.i)
+      if (here.isErr()) return Err(here.unwrapErr())
       if (ahead(from.unwrap(), nTarget, -n.dir)) {
-        const feed = Math.min(p.rapid, n.rapid)
+        // DF1681: both at once, each no faster than its own feed (home rapid, out at `out`)
+        const [dp, dn] = [Math.abs(target - here.unwrap()), Math.abs(nTarget - from.unwrap())]
+        const feed = Math.hypot(dp, dn) * Math.min(p.rapid / Math.max(dp, 1e-6), n.out / dn)
         const both = await moveAxes(
           [
             [p.i, target],
@@ -486,12 +552,12 @@ export async function runWorkAreaSeek(
         )
         if (both.isErr()) return Err(both.unwrapErr())
         const b = both.unwrap()
-        if (b.hitAxis === p.i) return Ok({ hit: b.hit, feed })
-        rapidDone.add(next)
-        if (b.hitAxis === undefined) return Ok({ feed })
+        if (b.hitAxis === p.i) return Ok({ hit: b.hit, feed: p.rapid })
+        outDone.add(next)
+        if (b.hitAxis === undefined) return Ok({ feed: p.rapid })
         // the next axis met its far switch early (its estimate too large): off it (its far seek
         // goes on from there), and this axis finishes its rapid alone
-        const off = await releaseFrom(n, n.dir, feed)
+        const off = await releaseFrom(n, n.dir, n.out)
         if (off.isErr()) return Err(off.unwrapErr())
       }
     }
@@ -612,6 +678,10 @@ export function seekErrorFlags(e: Pick<AppError, 'frames'>): {
   }
 }
 
+/** Whether the error is of a calibration that ran, so it may have written the settings. */
+export const seekRan = (e: Pick<AppError, 'frames'>): boolean =>
+  e.frames.some((x) => x.where === WHERE && x.data?.['restored'] !== undefined)
+
 /** The virtual machine's stop switches lie this far outside the travel (mm, beyond any homing scatter). */
 export const VIRTUAL_SWITCH_BEYOND_MM = 3
 
@@ -637,7 +707,7 @@ export function virtualLimitSwitches(
 
 // ── The pending restore (main keeps it while the settings are off) ─────────────────────────
 
-/** `<appData>/settings-restore.json`: what to write back if the calibration could not. */
+/** One calibration's original values: what to write back if it could not. */
 export const PendingRestoreSchema = z.object({
   format: z.literal(1),
   /** The connection's machine key (the library machine or the plan's copy). */
@@ -648,6 +718,9 @@ export const PendingRestoreSchema = z.object({
    * work area margin): the library id still names the machine at the next connect.
    */
   libraryMachineId: z.string().max(200).exactOptional(),
+  /** DF1680: which controller the values were read from (`sameController`); absent: before it. */
+  serialNumber: z.string().max(200).exactOptional(),
+  frame: z.record(z.string().max(5), z.number().finite()).exactOptional(),
   /** The original values. */
   settings: z.object({ '20': z.number().finite(), '21': z.number().finite() }),
   /** ISO time the calibration started. */
@@ -655,12 +728,90 @@ export const PendingRestoreSchema = z.object({
 })
 export type PendingRestore = z.output<typeof PendingRestoreSchema>
 
-/** Main's store of the pending restore (src/main/persistence/settings-restore.ts). */
+/** Which controller an entry is about (`sameRecordedController`). */
+export type RecordedController = Pick<
+  PendingRestore,
+  'machineKey' | 'libraryMachineId' | 'serialNumber' | 'frame'
+>
+
+/**
+ * DF1682: a controller connected with limits off that were on before: what the notice offers until
+ * it is answered, and what the user keeps off. A limit seen on again leaves both.
+ * Doc: docs/modes/run.md#limits-found-off-df1682
+ */
+export const LimitsNoteSchema = z.object({
+  machineKey: z.string().max(200),
+  libraryMachineId: z.string().max(200).exactOptional(),
+  serialNumber: z.string().max(200).exactOptional(),
+  frame: z.record(z.string().max(5), z.number().finite()).exactOptional(),
+  /** The values it had while they were on. */
+  on: z.object({
+    '20': z.number().finite().exactOptional(),
+    '21': z.number().finite().exactOptional(),
+  }),
+  keptOff: z.array(z.enum(SEEK_SETTINGS)).max(2),
+})
+export type LimitsNote = z.output<typeof LimitsNoteSchema>
+
+/**
+ * `<appData>/settings-restore.json` (DF1680; a file of before holds one `PendingRestore` alone).
+ * `done`: records of the app's other copies this one has written back; their files are only read.
+ */
+export const SettingsRestoreFileSchema = z.object({
+  format: z.literal(2),
+  records: z.array(PendingRestoreSchema).max(100),
+  done: z.array(z.object({ machineKey: z.string().max(200), at: z.string().max(40) })).max(100),
+  /** DF1682; absent: none. */
+  limits: z.array(LimitsNoteSchema).max(100).exactOptional(),
+})
+
+/** A record and, when it is another copy of the app's, that copy's name. */
+export type FoundRestore = PendingRestore & { readonly copy?: string }
+
+/** Main's store of the pending restores (src/main/persistence/settings-restore.ts). */
 export interface SettingsRestorePort {
-  load(): Promise<PendingRestore | undefined>
-  /** Durable before it resolves Ok; the calibration is refused when it fails. */
+  /** The records not written back yet, this copy's first, then the other copies'. */
+  load(): Promise<readonly FoundRestore[]>
+  /** Replaces the machine's record; durable before it resolves Ok, else the calibration is refused. */
   save(record: PendingRestore): Promise<AppResult<void>>
-  clear(): Promise<void>
+  /** The record has done its job. */
+  clear(record: FoundRestore): Promise<void>
+  /** DF1682: the notes of this copy. */
+  notes(): Promise<readonly LimitsNote[]>
+  /** Replaces the controller's note; one that says nothing removes it. */
+  note(note: LimitsNote): Promise<void>
+}
+
+/** The settings that tell one controller from another: steps per mm and travel. */
+const FRAME_SETTINGS = ['100', '101', '102', '130', '131', '132'] as const
+
+export function frameSettings(settings: Readonly<Record<string, number>>): Record<string, number> {
+  return Object.fromEntries(
+    FRAME_SETTINGS.flatMap((k) => (settings[k] === undefined ? [] : [[k, settings[k]]])),
+  )
+}
+
+/** What a connection knows of its controller's identity. */
+export interface ControllerIdentity {
+  /** The USB serial number; many adapters have none. */
+  readonly serialNumber?: string | undefined
+}
+
+/**
+ * DF1680: whether nothing speaks against `record` being read from this controller: values are
+ * written without asking only then. The user may have connected with the wrong machine selected.
+ */
+export function sameController(
+  record: Pick<PendingRestore, 'serialNumber' | 'frame'>,
+  now: ControllerIdentity & { readonly settings: Readonly<Record<string, number>> },
+): boolean {
+  if (
+    record.serialNumber !== undefined &&
+    now.serialNumber !== undefined &&
+    record.serialNumber !== now.serialNumber
+  )
+    return false
+  return Object.entries(record.frame ?? {}).every(([k, v]) => now.settings[k] === v)
 }
 
 /**
@@ -668,7 +819,7 @@ export interface SettingsRestorePort {
  * and `libraryMachineId` (the library id when both have one, else the key).
  */
 export function pendingRestoreFor(
-  pending: PendingRestore,
+  pending: RecordedController,
   machineKey: string,
   libraryMachineId: string | undefined,
 ): boolean {
@@ -677,14 +828,22 @@ export function pendingRestoreFor(
   return pending.machineKey === machineKey
 }
 
-/** The settings of `pending` the controller (its `$$`) does not have; empty: nothing to write. */
+/** Whether two records are of one controller: the newer replaces the older. */
+export const sameRecordedController = (a: RecordedController, b: RecordedController): boolean =>
+  pendingRestoreFor(a, b.machineKey, b.libraryMachineId) &&
+  sameController(a, { serialNumber: b.serialNumber, settings: b.frame ?? {} })
+
+/**
+ * The limits of `pending` that are still off in the controller's `$$`; empty: nothing to write. Only
+ * a value the calibration wrote (0) is replaced: another one is somebody's since (DF1680).
+ */
 export function restoreNeeded(
   pending: PendingRestore,
   current: Readonly<Record<string, number>>,
 ): Partial<Record<SeekSetting, number>> {
   const out: Partial<Record<SeekSetting, number>> = {}
   for (const k of SEEK_SETTINGS)
-    if (current[k] !== pending.settings[k]) out[k] = pending.settings[k]
+    if (current[k] === 0 && pending.settings[k] !== 0) out[k] = pending.settings[k]
   return out
 }
 

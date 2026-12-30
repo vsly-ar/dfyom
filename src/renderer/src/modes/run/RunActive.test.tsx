@@ -358,4 +358,36 @@ describe('Run: the active run (DF1674 RS4)', () => {
     clock.mockRestore()
     expect(t.callsOf('run.machine.backOff')).toHaveLength(1)
   })
+
+  it('the limits notice shows with Connection folded and in a run, over the content (DF1680)', async () => {
+    const t = await start()
+    const panel = t.nav().querySelector<HTMLElement>('[data-run-panel]')!
+    const alerts = t.nav().querySelector<HTMLElement>('[data-run-alerts]')!
+    const room = alerts.parentElement!
+    Object.defineProperty(alerts, 'offsetHeight', { configurable: true, value: 90 })
+    const notice = () => alerts.querySelector('[data-limits-off]')
+    const limitsOff = { settings: { '20': 1, '21': 1 } } as const
+    fireEvent.pointerEnter(panel)
+    to(t, 'Idle', undefined, { limitsOff })
+    expect(panel.querySelector('[data-run-connection]')).not.toBeVisible()
+    expect(notice()).toBeVisible()
+    expect(room.style.height).not.toBe('90px')
+    // it holds no fold back: a run that starts folds as ever
+    active(t)
+    expect(open(t, 'Jog')).toBe(false)
+    expect(notice()).toBeVisible()
+    // in a run the settings can't be written
+    expect(within(alerts).queryByRole('button', { name: 'Turn on' })).toBeNull()
+    expect(within(alerts).getByRole('button', { name: 'Keep off' })).toBeEnabled()
+    fireEvent.pointerLeave(panel)
+    expect(room.style.height).toBe('90px')
+    to(t, 'Idle')
+
+    // a click meant for what it covered
+    to(t, 'Idle', undefined, { limitsOff: undefined })
+    fireEvent.pointerEnter(panel)
+    to(t, 'Idle', undefined, { limitsOff })
+    fireEvent.click(within(alerts).getByRole('button', { name: 'Turn on' }), { detail: 1 })
+    expect(t.callsOf('run.settings.write')).toHaveLength(0)
+  })
 })

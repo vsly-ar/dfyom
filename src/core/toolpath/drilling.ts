@@ -101,7 +101,7 @@ export function generateDrilling(
         'check',
         'tool.diameter',
         'boringToolSize',
-        'helical boring needs diameter/2 < DC < diameter',
+        'helical boring needs a tool narrower than the hole and wider than half of it',
         {
           diameter: tool.diameter,
           hole: op.diameter,

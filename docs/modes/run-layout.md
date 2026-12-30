@@ -374,6 +374,7 @@ The alarm, door and lost-connection panels show at once. While the pointer is in
 - Jog stays pinned until then too; in an alarm it is not pinned. The sidebar doesn't scroll for an alarm: its panel and Reset are above the part that scrolls, and the passes stay in view. Not homed without an alarm, Homing comes into view, and the sidebar goes back where it was once homed (with the pointer in it, when that leaves), unless the user scrolled.
 - An alarm in a run also opens the Machine alarm window. It covers the sidebar, so what changes under it takes no click; Reset stays where it is, over the window's backdrop.
 - A click on the alert's own buttons ("Unlock and back off") in the first second after it came up over the pointer is dropped. Reset in the Connection row and in the toolbar takes every click.
+- The limits notice ([Limits still off](run.md#limits-left-off-df1680), [Limits are off](run.md#limits-found-off-df1682)) has its place there too, so it shows with Connection folded and in a run. It lies over the content in the same way and drops a too early click, but no fold waits for it: it changes none.
 
 ## Run states (DF1674)
 

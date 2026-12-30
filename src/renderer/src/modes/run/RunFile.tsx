@@ -25,6 +25,7 @@ import {
   useLaserSafety,
 } from './LaserHead'
 import { BeamZeroRow } from './LaserAim'
+import { limitsGate } from './LimitsNotice'
 import { formatLength, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
 import { findingsGate, PreflightBlocker, PreflightReason } from './PreflightBlocker'
@@ -234,7 +235,11 @@ export function FilePreflightDialog({
     serial && settingsCheck !== undefined && !settingsCheck.matches ? p.fileSettingsMismatch : null
   const refused = file.prepared.refusalCount > 0 ? m.refusals(file.prepared.refusalCount) : null
   const machineGate =
-    runGates(status, { planChosen: true }).start ?? laserGate(status) ?? realGate ?? refused
+    runGates(status, { planChosen: true }).start ??
+    limitsGate(status) ??
+    laserGate(status) ??
+    realGate ??
+    refused
   const checkKey = `file|${file.path}|${status.workZero.join(',')}`
   const canCheck = open && machineGate === null
   // DF129 RC3 (Q170): a file may start at a line too

@@ -1051,6 +1051,9 @@ export const DFM_WARNING_CODES = [
   // DF1336: a stretch whose bevel cannot be made: docs/architecture/geometry.md#a-bevel-that-cannot-be-made
   'dfm.edgeBreakPartly',
   'dfm.edgeBreakBeside',
+  // DF1670, DF1671: against its own outline: docs/architecture/geometry.md#the-check-of-an-edge-break
+  'dfm.edgeBreakLeft',
+  'dfm.edgeBreakInto',
   // DF185: a layer joint's inner glue flat (layer-joints.md § DFM)
   'dfm.jointWallThin',
   // E4b: docs/modes/edge-chamfers.md#implementation-e4b

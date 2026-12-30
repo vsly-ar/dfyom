@@ -138,7 +138,7 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
       'check',
       'tool.cornerRadius',
       'floorRadiusTool',
-      'the floor fillet needs a bull-nose end mill with RE = floorRadius',
+      'the floor fillet needs a bull nose end mill of the same corner radius',
       {
         cornerRadius: tool.cornerRadius,
         floorRadius: op.floorRadius,

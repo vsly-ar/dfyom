@@ -13,6 +13,8 @@ import { setupAlignment } from '../plan/alignment'
 import type { LoadedPlan } from '../plan/plan'
 import type { SetupDTO } from '../plan/plan.dto'
 import type { Region2dPort } from '../geometry/2d/port'
+import type { Piece } from './piece'
+import type { RunStatus } from './service'
 
 /** The pointer is at an entry within this (mm) of its target, WCS X/Y. */
 export const AT_ENTRY_MM = 0.01
@@ -249,6 +251,40 @@ export function confirmStep(
       },
     )
   return Ok({ ...step, confirmed: true, skipped: unticked })
+}
+
+/**
+ * DF1669: whether a start goes on with a run of this setup that did not finish: at an operation, a
+ * pass or a line, on its piece. That run's start was aligned and the stock is still clamped, so the
+ * alignment is suggested, not required; an alarm in between drops the confirmed step.
+ * Doc: docs/modes/alignment.md#going-on-with-a-stopped-run-df1669
+ */
+export function goesOnWithRun(
+  status: Pick<RunStatus, 'lastRun' | 'operationRecord' | 'connection'>,
+  planId: string,
+  setupId: string,
+  start: {
+    readonly from?: string | undefined
+    readonly fromLine?: number | undefined
+    readonly piece?: Piece | undefined
+    readonly airPass?: unknown
+  },
+): boolean {
+  if (start.from === undefined && start.fromLine === undefined) return false
+  if (start.piece === 'new' || start.airPass !== undefined) return false
+  const { lastRun: last, operationRecord: record } = status
+  const serial = status.connection.target === 'serial'
+  // a simulated run says nothing of the stock on a real machine, nor the other way round
+  return (
+    (last?.planId === planId &&
+      last.setupId === setupId &&
+      last.outcome !== 'done' &&
+      (last.real === true) === serial) ||
+    (record?.plan?.planId === planId &&
+      record.plan.setupId === setupId &&
+      (record.real === true) === serial &&
+      record.operations.some((e) => e.status === 'stopped'))
+  )
 }
 
 /**

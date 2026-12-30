@@ -1057,7 +1057,9 @@ function statusText(row: Row): string {
     case 'unfinished':
       return m.status.unfinished
     case 'stopped':
-      return m.status.stopped(row.progress)
+      return row.stopLine === undefined && row.progress === 0
+        ? m.status.notKnown
+        : m.status.stopped(row.progress)
     case 'completedStopped':
       return m.status.completedStopped
     case 'skipped':
