@@ -46,6 +46,7 @@ import { planSizeAdjustment } from './fits'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import { currentSetup, currentSetupTravel, type CurrentSetup } from './material-check'
+import { bevelOvercutFindings } from './left-out'
 import { misplacedCopyFindings } from './misplaced-copies'
 import type { OvercutAsk, OvercutState } from './overcut-service'
 import { loadPlan, planGeometryInput, type LoadedPlan } from './plan'
@@ -455,6 +456,7 @@ export async function overcutsOfPlan(
   for (const setup of plan.setups) {
     // from the documents alone, so also of a setup without toolpaths or for the laser only
     out.push(...misplacedCopyFindings(stored, plan.dto.id, setup, region2d))
+    out.push(...bevelOvercutFindings(stored, plan.dto.id, setup, services))
     const current = programSetup(plan, all, toolpaths, setup, region2d)
     if (current === undefined) continue
     out.push(...oldSplitFindings(stored, plan.dto, setup))

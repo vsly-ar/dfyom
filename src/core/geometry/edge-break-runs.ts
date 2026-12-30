@@ -246,6 +246,26 @@ export function onWalls(op: ChamferGeometry, runs: readonly PartEdge[]): PartEdg
   return own
 }
 
+/** The runs that lie on the surface under On. */
+export function onLevel(
+  runs: readonly PartEdge[],
+  level: SurfaceId,
+  op: ChamferGeometry,
+  input: PartGeometryInput,
+): PartEdge[] {
+  const direction = op.direction ?? '+z'
+  const axis = DIRECTION[direction].n
+  const planes = surfaceShapes(input)(level).flatMap((s) =>
+    s.kind === 'plane' && Math.abs(dot(s.n, axis)) > 0.02 ? [s] : [],
+  )
+  if (planes.length === 0) return runs.filter((r) => r.face === level)
+  const frame = faceFrame(direction, input.stock)
+  // by place, not by name: two floors at one height are one face
+  return runs.filter((r) =>
+    planes.some((s) => r.points.every((p) => offShape(applyPlacement(frame, p), s) <= ON_RUN)),
+  )
+}
+
 /** The chamfer's runs among the part's edges before it. */
 export function chosenRuns(
   op: ChamferGeometry,
@@ -255,20 +275,8 @@ export function chosenRuns(
 ): Chosen {
   let left = onWalls(op, runs)
   if (left.length === 0) return { runs: [], why: 'gone' }
-  const direction = op.direction ?? '+z'
   if (edge.level !== undefined) {
-    const { level } = edge
-    const axis = DIRECTION[direction].n
-    const planes = surfaceShapes(input)(level).flatMap((s) =>
-      s.kind === 'plane' && Math.abs(dot(s.n, axis)) > 0.02 ? [s] : [],
-    )
-    if (planes.length > 0) {
-      const frame = faceFrame(direction, input.stock)
-      // by place, not by name: two floors at one height are one face
-      left = left.filter((r) =>
-        planes.some((s) => r.points.every((p) => offShape(applyPlacement(frame, p), s) <= ON_RUN)),
-      )
-    } else left = left.filter((r) => r.face === level)
+    left = onLevel(left, edge.level, op, input)
     if (left.length === 0) return { runs: [], why: 'level' }
   }
   if (edge.at !== undefined) {

@@ -361,6 +361,7 @@ Status: **built** (2026-12-22, RE4 of [proposal-real-edges.md](../plans/proposal
 | `steep`, `failed`              | Too steep for the V-bit's angle; the bevel cannot be made                                                                         | Edge gone            |
 | `beforeWall` (it is cut)       | An operation cut after the chamfer makes the face its edge lies on ("Pocket 2 is cut later")                                      | Edge not cut yet     |
 | `unmade` (the rest is cut)     | The bevel of a stretch cannot be made: "30 of 100 mm stay sharp"                                                                  | Edge partly sharp    |
+| `left` (the rest is cut)       | Its toolpath does not follow a part of its edge: "100 of 120 mm are not cut" ([check](#checked-against-the-outline))              | Edge not cut whole   |
 | `beside` (it is cut, info)     | [A wall](#a-wall-beside-the-edge) stands nearer to the edge than the bevel is wide: the length, the place and the width that fits | Bevel ends at a wall |
 
 - **Everything else** that the design shows is cut as far as its tool reaches ([stretches](#stretches)), grooves too since DF1299. A stepped chamfer that would be cut elsewhere keeps the rules `height`, `slope`, `step` and `more` (title Not cut in Plan).
@@ -372,6 +373,10 @@ Status: **built** (2026-12-22, RE4 of [proposal-real-edges.md](../plans/proposal
 - **A run stopped before** the chamfer was left out (by an edit, or an app update) resumes at any other operation. What it finished stays proven: `cutKeys` are those of the stored plan, so a chamfer that goes changes no other operation's key. Stopped in the chamfer itself, the dialog names it and asks where to resume; `run.job.start { from }` is refused (`notCut`) with the finding. A start at a line is refused (`programChanged`), since the lines are others.
 - **A setup with nothing else** has no program; the export says why.
 - **Tests:** `plan/left-out.test.ts`, one end-to-end case per rule: the exported program is the one of the plan with the chamfer switched off. `plan/chamfer-unmade.test.ts` for `unmade`.
+
+### Checked against the outline
+
+Status: **built** (2026-12-29, DF1670 and DF1671). Each chamfer and fillet is also checked against its own outline, apart from what its bevel and its toolpath are made from ([how](../architecture/geometry.md#the-check-of-an-edge-break)). An edge on it that is not cut is the finding `left`, with the length. A bevel that goes deeper than below its edge, or lies away from it, is `plan.overcut` with the rule `bevel` (`bevelOvercutFindings`): it stops the export and the start until the user continues anyway, as every [overcut](../architecture/stock-model.md#continue-anyway) does. A toolpath that differs from the design is found by the overcut comparison itself. A chamfer marked as cut stops nothing.
 
 ### Edges in the plan
 

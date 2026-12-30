@@ -88,7 +88,13 @@ import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, passVariant, planOpLabel } from './labels'
 import { chamferSteps } from './chamfer-steps'
 import { chamferReachFindings } from './chamfer-reach'
-import { isLeftOut, leftOutFindings, machinedDoc, partFailedFindings } from './left-out'
+import {
+  bevelOvercutFindings,
+  isLeftOut,
+  leftOutFindings,
+  machinedDoc,
+  partFailedFindings,
+} from './left-out'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
 import { editPasses, PassArgSchema } from './passes/edit'
 import {
@@ -3957,6 +3963,7 @@ export const warningList = defineQuery({
             : currentSetup(plan, inputs, cache, s, own, ctx.services.region2d)
         // from the documents alone: also before the toolpaths are made
         findings.push(...misplacedCopyFindings(stored, plan.dto.id, s, ctx.services.region2d))
+        findings.push(...bevelOvercutFindings(stored, plan.dto.id, s, ctx.services))
         if (program !== undefined)
           findings.push(
             ...currentOvercutFindings(stored, plan, inputs!, s, program, ctx.services),

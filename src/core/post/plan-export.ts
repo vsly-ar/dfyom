@@ -20,7 +20,13 @@ import { moduleFindings } from '../plan/module-clearance'
 import { pinHoleFindings } from '../plan/pin-holes'
 import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
-import { awaitMachinedDoc, awaitPartFailed, leftOutAt, partFailedFindings } from '../plan/left-out'
+import {
+  awaitMachinedDoc,
+  awaitPartFailed,
+  bevelOvercutFindings,
+  leftOutAt,
+  partFailedFindings,
+} from '../plan/left-out'
 import { loadMachiningPlan, loadPlan, type LoadedPlan } from '../plan/plan'
 import { tileGaps } from '../plan/tile-gaps'
 import { foldVBitPairs, vBitAngleFindings } from '../plan/vbit-angle'
@@ -1523,15 +1529,16 @@ async function exportedPlan(
 const overcutState = (found: readonly PlanWarning[]): PlanExport['overcut'] =>
   found.length === 0 ? 'none' : found.some((f) => f.rule === 'failed') ? 'unknown' : 'found'
 
-/** What the plan's design holds in the wrong place: an old split's holes, mirrored copies. */
+/** What the plan's design has wrong itself: an old split's holes, mirrored copies, a bevel. */
 const misplacedFindings = (
   stored: ProjectDoc,
   plan: LoadedPlan['dto'],
   setup: SetupDTO,
-  region2d: Region2dPort | undefined,
+  services: Pick<Services, 'evaluations' | 'region2d'>,
 ) => [
   ...oldSplitFindings(stored, plan, setup),
-  ...misplacedCopyFindings(stored, plan.id, setup, region2d),
+  ...misplacedCopyFindings(stored, plan.id, setup, services.region2d),
+  ...bevelOvercutFindings(stored, plan.id, setup, services),
 ]
 
 /** `findings` of a program that stop it with `plan.overcut` unless accepted (Continue anyway). */
@@ -1575,7 +1582,7 @@ async function programOvercuts(o: {
   const { stored, plan, setup, program, services } = o
   const planId = plan.dto.id
   // from the documents alone, so also without the comparison
-  const wrong = misplacedFindings(stored, plan.dto, setup, services.region2d)
+  const wrong = misplacedFindings(stored, plan.dto, setup, services)
   const answered = (compared: PlanWarning[]) =>
     answeredOvercuts([...wrong, ...compared], planId, setup.id, o.accept)
   if (program.length === 0 || services.overcut === undefined) return answered([])
@@ -1813,7 +1820,7 @@ function exportDrawnOnly(
     })
   // nothing milled to compare; copies in the wrong place are drawn there all the same
   const copies = answeredOvercuts(
-    misplacedFindings(stored, plan.dto, setup, services.region2d),
+    misplacedFindings(stored, plan.dto, setup, services),
     plan.dto.id,
     setup.id,
     opts.acceptOvercut === true,

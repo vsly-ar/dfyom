@@ -178,6 +178,17 @@ Four groups on the 30 pockets and 120 drills, each bevel right after its pocket:
 - `dfm.edgeBreakStale`: no run is left (`reason`: `gone`, `level` for On, `at`, or `failed`, below).
 - `dfm.edgeBreakCutAway`: a later operation takes the edge. `lowered` when it leaves a sharp edge on the same wall, which the bevel would follow if it came after (**Move after Pocket 2**); otherwise only when nothing of the edge is left. A cut that takes a stretch away for good is no finding. The finished part is searched only when a later cut holds a place on the edge.
 
+##### The check of an edge break
+
+The bevel in the design and the toolpath are made from the same runs, so a wrong pick or a wrong height is wrong in both and comparing them finds nothing (DF1670, DF1671). `edgeBreakCheck` (`edge-break-check.ts`) uses neither the rules of the pick nor the heights the bevel was made with. It reads the chosen loops and sides of the chamfer's own outline every 0.5 mm, the solid's edges before the bevel whatever operation they are named after, and the finished part's mesh.
+
+- `dfm.edgeBreakLeft`: an edge lies on the outline, on the surface under On, and no run of the chamfer covers it. `sharp` of `of` mm, from 0.6 mm. A stretch that `dfm.edgeBreakPartly` names is not counted again.
+- `dfm.edgeBreakInto`: a corner of its bevel lies more than 0.05 mm deeper than the bevel under the lowest edge near it (`by`), or a face of it of 0.05 mm² or more has no edge of the outline near it at all, chosen or not (`by` 0; a bevel of single sides runs out over the next one). What lies in the [offcut](../modes/design-llm-first.md#dfm-in-waste) does not count. Near is twice the bevel's width plus 0.5 mm.
+
+In Plan the first is a finding and the second stops the program ([edge-chamfers.md](../modes/edge-chamfers.md#checked-against-the-outline)). Not looked for along an outline: one picked run (`at`), a stock outline and a groove, whose edges are picked by name or place alone; their bevel's depth is checked. Not checked: a chamfer on a user plane.
+
+Tests: `design/edge-break-check.test.ts`, `plan/edge-break-check.test.ts` (both faults put back at their source).
+
 ##### A bevel that cannot be made
 
 A chamfer or fillet whose solid from its loops fails, or that leaves triangles on no surface, is made from its runs. When that fails as well, only the runs that cannot be made stay sharp (DF1336) and the part is composed again without them. When no run is left, or none can be blamed, the whole of it is left out, with `dfm.edgeBreakStale` (`failed`). One bad chamfer never fails the evaluation, nor the part at a step, and a plan leaves it out too. Every other failure still fails the evaluation.

@@ -12,6 +12,7 @@ import { boxOf, boxesOverlap, geometryChecks, type Box, type ComposedOperation }
 import { constructionSurfaces } from './construction'
 import { edgeBreakResult, type EdgeBreakResult } from './edge-break-bevels'
 import { runKey } from './edge-walls'
+import { edgeBreakCheck } from './edge-break-check'
 import { edgeBreakFindings, sharedStops } from './edge-break-runs'
 import {
   isWallChamfer,
@@ -259,6 +260,12 @@ export function evaluatePart(
             results: c.breaks,
             operations: c.operations,
             after: () => partEdges(c.shape, input),
+          }),
+          ...edgeBreakCheck({
+            input,
+            before: findingGroups(input, c.edges),
+            results: c.breaks,
+            part: c.shape,
           }),
         ],
         construction: cs.construction,
