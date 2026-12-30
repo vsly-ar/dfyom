@@ -182,7 +182,7 @@ Design: [proposal-run-screen.md](../proposal-run-screen.md).
 
 ### DF1674
 
-Built in RS1 to RS4 of [proposal-run-screen.md](../proposal-run-screen.md#9-slices) ([log](../archive/log-2026-12.md#df1674-part)). Left: the e2e files changed for it, a new e2e for the active run (short hold, long hold, tool change, stop, alarm) and a look at the screenshots, light and dark, at 1280 × 720 and wide. The user's machine was connected when it was built.
+Built in RS1 to RS4 of [proposal-run-screen.md](../proposal-run-screen.md#9-slices) ([log](../archive/log-2026-12.md#df1674-part)). Left: to run the e2e files changed for it and the new `e2e/run-active.e2e.ts` (short hold, long hold, tool change, stop, alarm; never run yet), and a look at the screenshots, light and dark, at 1280 × 720 and wide. The user's machine was connected when it was built.
 
 ### DF1675
 
