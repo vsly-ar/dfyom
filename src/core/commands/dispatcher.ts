@@ -8,6 +8,7 @@ import { freeze } from 'immer'
 import { summarizeArgs } from '../../shared/boundary'
 import { plainArgs } from '../quantity/reply'
 import type { AppError, AppErrorData } from '../../shared/errors/app-error'
+import { droppedByLostJog, jogUnconfirmed } from '../run/jog-unconfirmed'
 import { parseArgs } from './args'
 import {
   Err,
@@ -575,7 +576,13 @@ class ProjectDispatcher implements Dispatcher {
         }),
       )
     // 3. Enqueue (FIFO; a failing step never breaks the chain)
-    const run = this.tail.then(() => this.execute(def, args, source, opts))
+    const jogsLost = this.services.machine?.jogsLost
+    const run = this.tail.then(() => {
+      // DF1660: asked before the operator could know that a jog was lost
+      if (def.machine && this.services.machine?.jogsLost !== jogsLost && droppedByLostJog(name))
+        return this.logged(name, args, source, Err(jogUnconfirmed('dispatch')))
+      return this.execute(def, args, source, opts)
+    })
     this.tail = run.then(
       () => undefined,
       () => undefined,

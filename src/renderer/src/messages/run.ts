@@ -1998,6 +1998,7 @@ export const runMessages = {
       laserSafety: 'Laser safety list',
       positionChanged: 'Machine moved',
       backingOff: 'Backing off a switch',
+      jogUnconfirmed: 'Jog not confirmed',
     } as Readonly<Record<string, string>>,
     refused: {
       spindleNotIdle: 'Stop the jog first: the spindle turns on only while the machine is idle.',
@@ -2015,6 +2016,8 @@ export const runMessages = {
       laserSafety: 'Tick the laser safety list first.',
       positionChanged: 'The machine moved in the meantime, so nothing was sent. Try again.',
       backingOff: 'The machine backs off a limit switch. Try again in a moment.',
+      jogUnconfirmed:
+        'The controller did not confirm a jog, so it may or may not have moved. Check the position. Nothing after it was sent.',
     } as Readonly<Record<string, string>>,
   },
 

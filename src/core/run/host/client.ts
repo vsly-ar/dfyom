@@ -125,6 +125,7 @@ import {
 } from '../operation-record'
 import { machineTopZ } from '../goto'
 import { TOOL_OUT_PAUSE } from '../../post/export'
+import { isJogUnconfirmed } from '../jog-unconfirmed'
 import type { JogLeaseStep } from './jog-leases'
 import { Reconnector, type ReconnectProgress } from './reconnect'
 import type { SimTiles } from '../sim/tiles'
@@ -2270,6 +2271,8 @@ export class MachineClient implements MachineService {
 
   stopsAsked = 0
 
+  jogsLost = 0
+
   private async act(action: MachineAction): AsyncAppResult<unknown> {
     if (action.kind === 'jogCancel' || action.kind === 'feedHold' || action.kind === 'reset')
       this.stopsAsked++
@@ -2303,7 +2306,9 @@ export class MachineClient implements MachineService {
     if (action.kind === 'probeSetter') return this.probeSetter(action)
     if (action.kind === 'writeSettings') return this.writeSettings(action)
     if (action.kind === 'restoreSettings') return this.restoreOffered(action)
-    return this.request({ type: 'machine', requestId: '', action })
+    const r = await this.request({ type: 'machine', requestId: '', action })
+    if (r.isErr() && isJogUnconfirmed(r.unwrapErr())) this.jogsLost++
+    return r
   }
 
   /**

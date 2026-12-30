@@ -18,7 +18,7 @@ import { toGeneratorInputs } from '../toolpath/inputs'
 import { machinePlanner } from '../toolpath/motion-time'
 import { planOperationInputs } from '../plan/inputs'
 import type { MachineService } from './service'
-import { agent, ui, closeClients, waitFor, setup } from './commands.fixture'
+import { agent, ui, closeClients, sleep, waitFor, setup } from './commands.fixture'
 
 afterEach(closeClients)
 
@@ -44,6 +44,30 @@ describe('run commands on a serial target (loopback)', () => {
     expect(denied.unwrapErr().message).toContain('real machine')
     expect(t.status().connection.state).toBe('closed')
   })
+
+  it('DF1660: what waited behind a jog without an answer is never sent', async () => {
+    const t = await setup({ serial: (settings) => ({ emulator: { settings } }) })
+    expectOk(await serialOpen(t))
+    expectOk(await t.run('run.machine.unlock', {}, ui))
+    const port = t.serial!.opened[0]!
+    const lines = () => String.fromCharCode(...port.written)
+    port.answer = (line) => (line.startsWith('$J=') ? [] : undefined)
+    const jog = () => t.run('run.machine.jog', { by: [0, 0, -0.1], feed: 1000 }, ui)
+    const zero = () => t.run('run.workZero.set', { axes: ['z'] }, ui)
+    const all = await Promise.all([jog(), jog(), jog(), zero(), jog()])
+    for (const r of all) {
+      expectErrCode(r, 'run.state')
+      expect(r.unwrapErr().issues[0]?.rule).toBe('jogUnconfirmed')
+    }
+    expect(lines().split('$J=')).toHaveLength(2)
+    expect(lines()).not.toContain('G10')
+    expect(t.status().connection.state).toBe('open')
+    // asked after it: as ever
+    port.answer = undefined
+    expectOk(await zero())
+    await sleep(1100)
+    expectOk(await jog())
+  }, 30_000)
 
   it('validates the serial arguments', async () => {
     const t = await setup({ serial: (settings) => ({ emulator: { settings } }) })
