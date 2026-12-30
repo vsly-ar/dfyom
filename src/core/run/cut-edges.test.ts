@@ -71,13 +71,17 @@ async function rimmed(virtualCutMarks: boolean) {
     expect(await waitFor(() => t.status().job === undefined)).toBe(true)
     expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
   }
-  /** The mark given now; taken away again, a marked unit is not in the next program. */
+  /**
+   * The mark given now; undone, a marked unit is not in the next program. Not cleared: a resume
+   * would count its operation as taken back (DF1688).
+   */
   const mark = async () => {
     const { partId } = t.s
     const by = { cutByRun: t.planId }
     expectOk(await t.run('design.part.update', { partId, alreadyCut: ['edgeBreak1'], ...by }, ui))
     const made = t.d.doc.parts[partId]!.alreadyCutMarks!['edgeBreak1']!
-    expectOk(await t.run('design.part.update', { partId, alreadyCut: [] }, ui))
+    expectOk(await t.run('history.undo', {}, ui))
+    expect(t.d.doc.parts[partId]!.alreadyCut).toBeUndefined()
     return made
   }
   return { t, edge, outline, run, mark }

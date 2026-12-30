@@ -493,6 +493,12 @@ export interface MachineService {
    * `status()` (size). Undefined without a finished plan run, and after a restart of the app.
    */
   lastCutEdges?(): LastCutEdges | undefined
+  /**
+   * DF1688: the already-cut marks of these plan operations of the last (or the running) run were
+   * taken back in Design: those it had finished are not marked by a run that resumes it. Optional:
+   * test fakes. Doc: docs/modes/cut-state.md#over-a-crash-df1688
+   */
+  cutMarksCleared?(planOperationIds: readonly string[]): void
   onStatus(listener: (s: RunStatus) => void): () => void
   /**
    * The usable minimum spindle speed (rpm, the profile's `spindle.minSpeed`) of the machine the

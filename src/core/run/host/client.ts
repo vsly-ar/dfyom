@@ -112,6 +112,8 @@ import {
   powerLostRecord,
   recordKey,
   standingRecord,
+  unmarkedIds,
+  unmarkedRecord,
   startRecord,
   sameWork,
   type OperationRecord,
@@ -353,7 +355,7 @@ interface Job {
   readonly firstCut: number | undefined
   cuts?: true
   /** DF1644: what the last run left, which stands until this job cuts; none for a new piece. */
-  readonly before: LastCut | undefined
+  before: LastCut | undefined
   readonly frame: RecordFrame
   record?: OperationRecord
   /** DF226 RO3: the timeline `ops` were made with (zeros when made at the end without rates). */
@@ -376,6 +378,29 @@ interface LastCut {
 interface KeptJournal {
   readonly journal: RunJournal
   readonly lines?: readonly string[] | undefined
+}
+
+/** DF1688: `last` without the operations whose mark was taken back (`record`, its own). */
+function withoutUnmarked(
+  last: LastRun | undefined,
+  record: OperationRecord | undefined,
+): LastRun | undefined {
+  if (last?.finished === undefined) return last
+  const back = unmarkedIds(record)
+  const { finished: _f, ...rest } = last
+  const finished = last.finished.filter((id) => !back.has(id))
+  return { ...rest, ...(finished.length === 0 ? {} : { finished }) }
+}
+
+/** DF1688: the journal on disk with those marks taken back in its record; itself when none is. */
+function unmarkedOnDisk(
+  disk: KeptJournal | undefined,
+  ids: ReadonlySet<string>,
+): KeptJournal | undefined {
+  const record = disk?.journal.operations
+  if (disk === undefined || record === undefined) return disk
+  const operations = unmarkedRecord(record, ids)
+  return operations === record ? disk : { ...disk, journal: { ...disk.journal, operations } }
 }
 
 /** What `carriedFinished` compares a plan's job by. */
@@ -1433,6 +1458,8 @@ export class MachineClient implements MachineService {
         ? last
         : undefined
     const carried = stood === undefined ? job.carried : (stood.finished ?? [])
+    // DF1688: less those whose mark was taken back since they were cut
+    const back = unmarkedIds(this.opRecord)
     const finished = [
       ...new Set([
         ...carried,
@@ -1440,7 +1467,7 @@ export class MachineClient implements MachineService {
           ? finishedOperations(about.operations, outcome, op, section?.fromLine)
           : []),
       ]),
-    ]
+    ].filter((id) => !back.has(id))
     // DF1167: with the edges of the operations it took over from the run it resumed
     const cut = new Set(finished)
     const streamed = new Set(
@@ -1566,6 +1593,40 @@ export class MachineClient implements MachineService {
       if (due && rec.journaled) this.saveJournal(rec.recorder.snapshot())
     } else if (this.onDisk !== undefined)
       this.saveJournal({ ...this.onDisk.journal, operations: record })
+  }
+
+  /**
+   * DF1688: marks taken back in Design (`MachineService.cutMarksCleared`): in the record of the
+   * last run or of the one that runs, in what `putBack` would restore, and on disk, so a crash
+   * after it does not bring them back.
+   */
+  cutMarksCleared(planOperationIds: readonly string[]): void {
+    const ids = new Set(planOperationIds)
+    const record = this.opRecord === undefined ? undefined : unmarkedRecord(this.opRecord, ids)
+    const job = this.job
+    const before = job?.before
+    const was = before?.opRecord === undefined ? undefined : unmarkedRecord(before.opRecord, ids)
+    if (record === this.opRecord && was === before?.opRecord) return
+    this.opRecord = record
+    // the live record of a job is made anew from this one at each update
+    if (job?.record !== undefined && record !== undefined) job.record = record
+    this.lastRun = withoutUnmarked(this.lastRun, record)
+    if (job !== undefined && before !== undefined)
+      job.before = {
+        ...before,
+        opRecord: was,
+        lastRun: withoutUnmarked(before.lastRun, was),
+        onDisk: unmarkedOnDisk(before.onDisk, ids),
+      }
+    if (before?.record !== undefined && was !== undefined)
+      before.record.recorder.setOperationRecord(was)
+    const rec = this.record
+    const kept = job === undefined ? record : (this.standing(job) ?? record)
+    if (kept !== undefined) rec?.recorder.setOperationRecord(kept)
+    // what is on disk, not the recorder's: a dismissed run's journal is gone and stays so
+    const disk = unmarkedOnDisk(this.onDisk, ids)
+    if (disk !== undefined && disk !== this.onDisk) this.saveJournal(disk.journal)
+    this.notify()
   }
 
   /** Q171: the host forgets that the machine is homed (the position is lost). */

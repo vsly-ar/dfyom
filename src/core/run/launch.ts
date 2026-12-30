@@ -23,6 +23,7 @@ import {
   interruptedRecord,
   powerLostRecord,
   recordKey,
+  unmarkedIds,
   type OperationRecord,
 } from './operation-record'
 import type { KeptSetter } from './tool-setter'
@@ -228,14 +229,21 @@ function provenCut(j: RunJournal): Pick<LastRun, 'finished' | 'planOperationId' 
       : undefined
   const past = new Set(finishedOperations(streamed, 'failed', id, at.fromLine))
   const cut = new Set(streamed.map((o) => o.planOperationId))
-  const finished = [...new Set(entries.flatMap((e) => e.id ?? []))].filter(
-    (x) => (past.has(x) || !cut.has(x)) && entries.every((e) => e.id !== x || e.status === 'done'),
-  )
+  const finished = doneIn(record).filter((x) => past.has(x) || !cut.has(x))
   return {
     ...(finished.length === 0 ? {} : { finished }),
     planOperationId: earlier ? stopped.id! : id,
     ...(earlier || passId === undefined ? {} : { passId }),
   }
+}
+
+/** The record's operations with every pass done, less those whose mark was taken back (DF1688). */
+function doneIn(record: OperationRecord): string[] {
+  const entries = record.operations
+  const back = unmarkedIds(record)
+  return [...new Set(entries.flatMap((e) => e.id ?? []))].filter(
+    (id) => !back.has(id) && entries.every((e) => e.id !== id || e.status === 'done'),
+  )
 }
 
 /** The original program with its sections and operations; nothing without the kept copy. */
@@ -275,7 +283,7 @@ function endedRecord(input: LaunchInput, outcome: 'stopped' | 'failed'): LaunchR
   // PW7: an operation whose passes are cut apart resumes at the pass
   const apart = at !== undefined && entries.filter((e) => e.id === at.id).length > 1
   const ids = [...new Set(entries.flatMap((e) => e.id ?? []))]
-  const finished = ids.filter((id) => entries.every((e) => e.id !== id || e.status === 'done'))
+  const finished = entries.length === 0 ? [] : doneIn(j.operations!)
   return {
     lastRun: {
       jobId: j.job.jobId,
@@ -310,8 +318,9 @@ function resumedOrigin(
 }
 
 /**
- * DF209: a plan run's `done` journal as the last run: finished, every operation it streamed
- * finished (Run marks them cut on a real machine), with `completed` naming the plan and setup.
+ * DF209: a plan run's `done` journal as the last run: every operation it streamed finished, and
+ * those of the runs it resumed (Run offers them on a real machine), with `completed` naming the
+ * plan and setup.
  * Doc: docs/modes/run-recovery.md#the-run-reopens-where-it-was-saved-hardening-df209
  */
 function completedRecord(j: RunJournal): LaunchRecord | undefined {
@@ -324,7 +333,14 @@ function completedRecord(j: RunJournal): LaunchRecord | undefined {
       e.jobId === j.job.jobId && e.status !== 'done' && e.id !== undefined ? [e.id] : [],
     ),
   )
-  const finished = operations.filter((id) => !lost.has(id))
+  // DF1688: and what the runs it resumed had finished, as at its end in the session
+  const record = j.operations
+  const ofThis = record?.key === recordKey({ plan, planHash: plan.planHash }) ? record : undefined
+  const back = unmarkedIds(ofThis)
+  const finished = [
+    ...(ofThis === undefined ? [] : doneIn(ofThis).filter((id) => !operations.includes(id))),
+    ...operations.filter((id) => !lost.has(id) && !back.has(id)),
+  ]
   return {
     lastRun: {
       jobId: j.job.jobId,
