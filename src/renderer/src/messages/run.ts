@@ -4136,7 +4136,7 @@ export const runMessages = {
     /** A disclosure the user opens (an explanation asked for): its causes keep their sentences. */
     why: 'Why does this happen?',
     causes: [
-      'The computer went to sleep (DFYOM keeps it and its display awake during real runs, also while a run waits at a tool change; closing a laptop’s lid still sleeps it, and on macOS and Windows a sleep key or menu does too).',
+      'The computer went to sleep (DFYOM keeps it and its display awake during real runs, also while a run waits at a tool change; on macOS and Windows a sleep key, a menu or closing a laptop’s lid still sleeps it).',
       'The USB cable runs next to the spindle or VFD wires; a shielded cable with a ferrite helps.',
       'An unpowered USB hub, or a loose connector.',
       'Electrical noise from the spindle through a shared ground.',

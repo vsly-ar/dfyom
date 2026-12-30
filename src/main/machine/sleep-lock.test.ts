@@ -44,7 +44,8 @@ function rig(spawn?: SpawnLock) {
   return { lock, children, calls, held, what }
 }
 
-const ALL = '--what=sleep:handle-suspend-key:handle-hibernate-key'
+const KEYS = '--what=sleep:handle-suspend-key:handle-hibernate-key'
+const ALL = `${KEYS}:handle-power-key:handle-lid-switch`
 
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
@@ -73,14 +74,15 @@ describe('the sleep lock of a real run (DF1668)', () => {
     expect(r.children).toHaveLength(1)
   })
 
-  it('one part refused refuses all of it: sleep alone is tried, then the run is told', () => {
+  it('one part refused refuses all of it: less is tried each time, then the run is told', () => {
     const r = rig()
     r.lock(true)
     r.children[0]!.refuse('Failed to inhibit: Access denied')
-    expect(r.what()).toEqual([ALL, '--what=sleep'])
-    expect(r.held).toEqual([])
     r.children[1]!.refuse('Failed to inhibit: Access denied')
-    expect(r.children).toHaveLength(2)
+    expect(r.what()).toEqual([ALL, KEYS, '--what=sleep'])
+    expect(r.held).toEqual([])
+    r.children[2]!.refuse('Failed to inhibit: Access denied')
+    expect(r.children).toHaveLength(3)
     expect(r.held).toEqual([false])
   })
 

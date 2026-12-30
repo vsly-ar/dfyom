@@ -1,5 +1,5 @@
 /**
- * DF1668: logind's block lock on sleep and on the suspend and hibernate keys, held from the accepted
+ * DF1668: logind's block lock on sleep and on the suspend, hibernate and power keys and the lid, held from the accepted
  * start of a real run to its end (Linux; Electron's blocker stops only idle sleep). `systemd-inhibit`
  * takes the lock and runs `cat` on a pipe from this process: when DFYOM ends in any way, a crash or
  * a kill too, the pipe closes, `cat` ends and logind drops the lock.
@@ -30,9 +30,14 @@ export type SpawnLock = (
 
 /**
  * What to block, tried in this order: logind refuses the whole lock when one part is refused. The
- * keys' own locks also cover a long press; by logind's defaults the sleep lock alone stops the keys.
+ * keys' own locks also cover a long press. By logind's defaults the sleep lock alone stops the sleep
+ * keys, but neither the power key (it shuts down) nor the lid.
  */
-const WHAT = ['sleep:handle-suspend-key:handle-hibernate-key', 'sleep'] as const
+const WHAT = [
+  'sleep:handle-suspend-key:handle-hibernate-key:handle-power-key:handle-lid-switch',
+  'sleep:handle-suspend-key:handle-hibernate-key',
+  'sleep',
+] as const
 /** Said by the child once it runs, which is after the lock is taken. */
 const HELD = 'held'
 /** Without the lock this long after the start, the run says so (ms). */
