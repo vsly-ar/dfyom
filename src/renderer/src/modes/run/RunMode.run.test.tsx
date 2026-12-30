@@ -860,7 +860,8 @@ describe('Run mode', () => {
           toolNumber: 1,
           zRef: null,
           candidates: [],
-          place: { at: [1, 1], ...(raw === undefined ? {} : { raw }) },
+          // (as the app gives it: no spot before a start, DF1692)
+          place: { ...(raw === undefined ? {} : { raw }) },
         },
       ],
     })
@@ -876,7 +877,7 @@ describe('Run mode', () => {
     const preflight = await open()
     await waitFor(() =>
       expect(preflight.querySelector('[data-touch-off]')).toHaveTextContent(
-        'Stock top · X1 Y1 · uneven up to 0.5 mm',
+        'Stock top · find a spot that is still uncut · uneven up to 0.5 mm',
       ),
     )
     expect(
@@ -900,13 +901,13 @@ describe('Run mode', () => {
         links: [],
         alignment: [],
         zRefs: [
-          { setupId: bottom!.id, toolNumber: 1, zRef: null, candidates: [], place: { at: [1, 1] } },
+          { setupId: bottom!.id, toolNumber: 1, zRef: null, candidates: [], place: {} },
           {
             setupId: top!.id,
             toolNumber: 1,
             zRef: null,
             candidates: [],
-            place: { at: [100, 20], uncut: true, faced: { label: 'Facing 1 floor', lower: 0.4 } },
+            place: { faced: { label: 'Facing 1 floor', lower: 0.4 } },
           },
         ],
       }),
@@ -935,10 +936,10 @@ describe('Run mode', () => {
     const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
     await waitFor(() =>
       expect(prompt.querySelector('[data-touch-off]')).toHaveTextContent(
-        'Uncut stock top · X100 Y20 · not Facing 1 floor, 0.4 mm lower',
+        'Stock top · find a spot that is still uncut · not Facing 1 floor, 0.4 mm lower',
       ),
     )
-    expect(prompt).toHaveTextContent(/Put the touch plate on the uncut stock top at X100 Y20/)
+    expect(prompt).toHaveTextContent(/Put the touch plate on the stock top/)
     await expectNoAxeViolations()
   })
 

@@ -11,6 +11,7 @@ import {
   rxBufferBytes,
   toolChangeOnLine,
   touchOffLines,
+  withoutSpots,
   withPlace,
   type RunSummary,
 } from './sender'
@@ -322,6 +323,34 @@ describe('tool changes and pauses', () => {
     await drive(r.clock, r.sender.freshStatus())
     expectOk(r.sender.continueProgram())
     expect(expectOk(await drive(r.clock, p))).toMatchObject({ toolChanges: 1 })
+  })
+
+  it.each([
+    ['mm', 'G21', 'G0 X80 Y30', 'X80 Y30'],
+    ['inches, a modal rapid', 'G20', 'X3.1496 Y-1.1811', 'X3.1496 Y-1.1811'],
+  ])('without spots, line for line (DF1692): %s', (_, units, move, at) => {
+    const program = (moveTo: string, said: string, pause: string) => [
+      ...[units, 'G0 X80 Y30', 'G1 Z-1 F100', '(Tool change to T2)', 'M5', 'G53 G0 Z-1'],
+      ...[moveTo, said, marker, pause, 'G0 X80 Y30', 'G1 Z-1'],
+    ]
+    const was = {
+      name: 'part.nc',
+      lines: program(
+        move,
+        `(Touch off Z here, ${at}, if uncut: set Z0 on the stock top)`,
+        'M0 ;Install T2, zero Z on stock top if uncut',
+      ),
+      sections: [],
+    }
+    const now = withoutSpots(was)
+    expect(now.lines).toEqual(
+      program(
+        '(No move to a touch-off spot)',
+        '(Touch off Z where the stock top is still uncut, or keep Z0)',
+        'M0 ;Install T2, zero Z on uncut stock top',
+      ),
+    )
+    expect(withoutSpots(now).lines).toEqual(now.lines)
   })
 
   it('the lines of another tool change just before are not its own', () => {

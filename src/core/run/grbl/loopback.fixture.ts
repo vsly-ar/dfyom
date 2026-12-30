@@ -223,11 +223,13 @@ interface Listed {
   info: SerialPortInfo
   /** Set after a replug: the controller behind the cable, with its clock. */
   carried?: { readonly emulator: GrblEmulator; readonly clock: ScaledClock } | undefined
+  /** The controller opened last: the next one has its G54, as the EEPROM keeps it. */
+  last?: GrblEmulator
 }
 
 /**
  * Ports `paths` (USB, each with its own serial number), each opening a fresh emulator on the given
- * wall timers (1× by default); a replugged port opens the controller it had (DF129).
+ * wall timers (1× by default), which keeps only the G54 of the one before; a replugged port opens the controller it had (DF129).
  */
 export function loopbackSerialPorts(
   timers: TimerHost,
@@ -297,12 +299,18 @@ export function loopbackSerialPorts(
         emu.advanceTo(clock.now())
         emu.powerCycle()
       } else {
-        const created = GrblEmulator.create({ trace: false, silentHoming: true, ...opts.emulator })
+        const created = GrblEmulator.create({
+          trace: false,
+          silentHoming: true,
+          ...(entry.last === undefined ? {} : { workOffset: entry.last.workCoordinateOffset }),
+          ...opts.emulator,
+        })
         if (created.isErr())
           return Promise.resolve(fail('internal.unexpected', 'emulator', { where }))
         emu = created.unwrap()
         clock = new ScaledClock(timers, { scale: opts.timeScale ?? 1 })
       }
+      entry.last = emu
       const inner = new VirtualGrblTransport(emu, clock)
       clock.setBusy(() => emu.nextEventAt() !== undefined)
       const port = new LoopbackPort(emu, inner, clock, timers, opts, cable(entry, emu, clock))

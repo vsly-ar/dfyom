@@ -495,6 +495,8 @@ export interface UncutView {
   readonly to: number
   /** The level the start goes to, work Z mm. */
   readonly z?: number
+  /** DF1692: why what the last run cut does not count: the zero moved, another job cut since. */
+  readonly since?: string
 }
 
 /** DF234 LZ5: a laser test this window started (docs/modes/run-laser-calibration.md). */

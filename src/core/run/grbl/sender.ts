@@ -24,6 +24,7 @@ import {
   type HeadChangeAt,
 } from '../../post/grbl/head-change'
 import type { Clock, TimerHost } from '../clock'
+import { firstCutLine } from '../first-cut'
 import { activeOffset, otherSystems, type WorkOffset, type WorkSystems } from '../work-offset'
 import { jogUnconfirmed } from '../jog-unconfirmed'
 import type { ControllerTransport } from '../transport'
@@ -366,6 +367,50 @@ export function touchOffLines(lines: readonly string[], line: number): string[] 
     if (zero !== undefined) return [zero.line]
     return parseStickoutLine(l) !== undefined ? [l] : []
   })
+}
+
+/** The post's words where a run names no spot; the pause's keeps what it zeroes on. */
+const FIND_UNCUT = '(Touch off Z where the stock top is still uncut, or keep Z0)'
+const ON_SURFACE = '(Touch off Z on that surface, or keep Z0)'
+const STAY = '(No move to a touch-off spot)'
+/** The post's rapid to a spot: X and Y alone, at the clearance height. */
+const SPOT_MOVE = /^(?:G0 )?(?:X-?[\d.]+(?: Y-?[\d.]+)?|Y-?[\d.]+)$/
+/** What else the post writes from the retract to the marker (`GrblPost.toolChange`). */
+const BEFORE_MARKER = /^(?:\(|M5$|G53 G0 |(?:G0 )?Z-?[\d.]+$|T\d+$)/
+/** The first line of a later tool's change. */
+const CHANGE_TO = '(Tool change to T'
+
+/**
+ * `program` for a run that names no touch-off spot (DF1692): its waits say no place, and the tool
+ * does not move to one before them; it goes where it goes when a plan has no free place. Line for
+ * line, so that the lines are the exported program's still: a stop, a resume and the record count
+ * in those. Doc: docs/modes/run-operations.md#where-a-wait-names-a-spot
+ */
+export function withoutSpots<P extends SenderProgram>(program: P): P {
+  const lines = [...program.lines]
+  lines.forEach((line, i) => {
+    if (line.startsWith('(Touch off Z here, '))
+      lines[i] = line.endsWith(' on that surface)') ? ON_SURFACE : FIND_UNCUT
+    if (!MARKER.test(line) || !MARKER_PAUSE.test(lines[i + 1] ?? '')) return
+    lines[i + 1] = lines[i + 1]!.replace('stock top if uncut', 'uncut stock top')
+    for (let k = i - 1; k >= 0 && !lines[k]!.startsWith(CHANGE_TO); k--) {
+      // (after the pause every word is stated again: no later line counts on this one)
+      if (SPOT_MOVE.test(lines[k]!)) lines[k] = STAY
+      else if (!BEFORE_MARKER.test(lines[k]!)) break
+    }
+  })
+  const { toolChanges } = program
+  return {
+    ...program,
+    lines,
+    ...(toolChanges === undefined
+      ? {}
+      : {
+          toolChanges: toolChanges.map((c) =>
+            c.place === undefined ? c : { ...c, place: noSpot(c.place) },
+          ),
+        }),
+  }
 }
 
 /** The tool change whose marker is on 1-based line `line` (DF718: also a lead-in's). */
@@ -1083,6 +1128,17 @@ export class GrblSender {
     if (all.length !== run.program.lines.length) return this.phaseError('replaceLines')
     run.program = { ...run.program, lines: all }
     return Ok(undefined)
+  }
+
+  /**
+   * DF1692: the X/Y zero was set elsewhere: once the run has cut, the waits still ahead name no spot
+   * and nothing moves to one (`withoutSpots`, line for line; what is sent stays as it was).
+   */
+  zeroMoved(): void {
+    const run = this.run_
+    if (run === undefined) return
+    const cut = firstCutLine(run.program.lines)
+    if (cut !== undefined && run.next >= cut) run.program = withoutSpots(run.program)
   }
 
   /** DF234 LZ4: a test fire's feed moves begin or end at a head change. */

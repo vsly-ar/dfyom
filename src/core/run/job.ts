@@ -62,7 +62,15 @@ import { changedMeanwhile, watchChanges, type Changed } from './changed-meanwhil
 import type { AppError } from '../../shared/errors/app-error'
 import { NOT_STARTED } from './not-started'
 import { startZero, type StartZero } from './zero-level'
-import { cutOtherwise, madeCuts, madeFacts, ranToEnd, sameAgain, type MadeCut } from './cut-here'
+import {
+  cutOtherwise,
+  cutsUnsure,
+  madeCuts,
+  madeFacts,
+  ranToEnd,
+  sameAgain,
+  type MadeCut,
+} from './cut-here'
 import { recordFor } from './cut-ledger'
 import { FirstToolSchema, firstToolOf } from './zero-tool'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
@@ -1511,6 +1519,8 @@ async function startCuts(
     /** DF1692: what the plan's record has cut, and whether a start asks which piece it is for it. */
     made?: readonly MadeCut[] | undefined
     asks?: boolean
+    /** DF1692: what the record has and does not count (`unsure`): the piece is asked about it too. */
+    uncounted?: ProvenCuts['stands']
     /** DF1692: as the plan's record has it. */
     zeroMoved?: true
   }
@@ -1533,7 +1543,16 @@ async function startCuts(
   const serial = m.target === 'serial'
   const past = pastBeginning(plan, setupId, start)
   const zeroAt = zeroOnStock(doc, planId, setupId, services)
-  const byInputs = earlierCuts(plan, setupId, record, serial, keys, older)
+  const unsure =
+    record === undefined
+      ? undefined
+      : cutsUnsure(
+          record,
+          m,
+          record.plan?.setupId === setupId ? { zeroAt } : { next: ranToEnd(record) },
+        )
+  const counted = unsure === undefined ? record : undefined
+  const byInputs = earlierCuts(plan, setupId, counted, serial, keys, older)
   const comparable = zeroStands(doc, plan, record, services)
   const finished = comparable
     ? finishedCuts(plan, setupId, record, serial)
@@ -1543,12 +1562,12 @@ async function startCuts(
   for (const [id, moves] of [
     ...(comparable ? (made ?? []) : []).map((c) => [c.id, c.moves ? [c.moves] : []] as const),
     ...[...finished].map(([id, x]) => [id, x.moves] as const),
-    ...recordedMoves(record, byInputs),
+    ...recordedMoves(counted, byInputs),
   ])
     if (moves.length > 0) recorded.set(id, [...(recorded.get(id) ?? []), ...moves])
   const same = await sameMovesNow(stored, planId, recorded, services, signal)
   return same.map((sameMoves) => {
-    const cuts = earlierCuts(plan, setupId, record, serial, keys, older, sameMoves)
+    const cuts = earlierCuts(plan, setupId, counted, serial, keys, older, sameMoves)
     const known = new Set([...cuts.proven, ...(cuts.changed ?? [])])
     const edited = editedCuts(doc, planId, finished, sameMoves, known, services.region2d)
     const changed =
@@ -1557,6 +1576,9 @@ async function startCuts(
     return {
       ...cuts,
       ...(edited.size === 0 ? {} : { edited }),
+      ...(unsure === undefined
+        ? {}
+        : { unsure, uncounted: earlierCuts(plan, setupId, record, serial, keys, older).stands }),
       made,
       asks: !sameAgain(plan, record, made, changed),
       ...(piece === 'new' ? { newPiece: true as const } : {}),
@@ -1832,6 +1854,7 @@ function pieceKnown(
     readonly past: boolean
     readonly made?: readonly MadeCut[] | undefined
     readonly asks?: boolean
+    readonly uncounted?: ProvenCuts['stands']
   },
   m: MachineService,
   program: SenderProgram,
@@ -1852,7 +1875,7 @@ function pieceKnown(
     record,
     key,
     serial,
-    cuts,
+    cuts: cuts.uncounted === undefined ? cuts : { ...cuts, stands: cuts.uncounted },
     streamed: streamedIds(program, operations),
     resumes:
       inside === undefined
@@ -1905,7 +1928,8 @@ function lineStart(
     })
   }
   // DF1186: the operator's word covers the operation's own cuts before the line
-  const record = piece === 'new' ? undefined : lastPlanRecord(m, plan)
+  // (DF1692: nor does a record that does not count show any)
+  const record = piece === 'new' || cuts.unsure !== undefined ? undefined : lastPlanRecord(m, plan)
   const key = recordKey({ plan: { planId, setupId }, planHash })
   const whole =
     piece === 'cut' ||
@@ -1929,6 +1953,7 @@ function lineStart(
       : uncutStart(line, record, key, m, {
           operation: label(holding.planOperationId),
           from: holding.fromLine,
+          ...(cuts.unsure === undefined ? {} : { since: cuts.unsure }),
         })
   return e
     .startAtLine(resumed.fromLine, resumed.until, whole, cuts)
@@ -1945,6 +1970,7 @@ const UncutStartSchema = z.object({
   from: z.number().int().describe('First line of the cuts not known to be made'),
   to: z.number().int().describe('Last one, the line before the start'),
   z: z.number().optional().describe('The level the start goes to, work Z mm'),
+  since: z.string().optional().describe('Why what the last run cut there does not count'),
 })
 type UncutStart = z.output<typeof UncutStartSchema>
 
@@ -1954,7 +1980,7 @@ function uncutStart(
   record: OperationRecord | undefined,
   key: string | undefined,
   m: MachineService,
-  at: { readonly operation: string; readonly from: number },
+  at: { readonly operation: string; readonly from: number; readonly since?: string },
 ): UncutStart | undefined {
   const to = resumed.fromLine
   const stop = record?.operations.find(
@@ -1976,9 +2002,13 @@ function fileUncut(
   const from = line.bound?.line ?? 1
   if (piece === 'cut' || !line.cutsFrom(from)) return undefined
   const key = recordKey({ file: { path }, origin: { programHash: line.preview.programHash } })
-  return uncutStart(line, m.status().operationRecord, key, m, {
+  // DF1692: a file's record is the last run's own
+  const { operationRecord: record } = m.status()
+  const since = record?.key === key ? cutsUnsure(record, m) : undefined
+  return uncutStart(line, since === undefined ? record : undefined, key, m, {
     operation: line.bound?.label ?? fileNameOf(path),
     from,
+    ...(since === undefined ? {} : { since }),
   })
 }
 
@@ -1988,8 +2018,9 @@ const uncutOf = (uncut: UncutStart | undefined) => (uncut === undefined ? {} : {
 function uncutKnown(uncut: UncutStart | undefined, where: string): AppResult<void> {
   if (uncut === undefined) return Ok(undefined)
   const { operation, from, to } = uncut
+  const since = uncut.since === undefined ? '' : `. ${uncut.since}`
   const down = uncut.z === undefined ? '' : `: the tool goes down to Z ${+uncut.z.toFixed(3)} there`
-  const message = `${operation}, lines ${from} to ${to}, is not known to be cut${down}, through stock that may still stand. Pass piece "cut" if everything before the start is cut in the clamped piece, else start at the operation`
+  const message = `${operation}, lines ${from} to ${to}, is not known to be cut${down}, through stock that may still stand. Pass piece "cut" if everything before the start is cut in the clamped piece, else start at the operation${since}`
   return fail('run.state', message, {
     where,
     issues: [{ path: ['fromLine'], rule: 'uncutUnknown', message, params: { ...uncut } }],

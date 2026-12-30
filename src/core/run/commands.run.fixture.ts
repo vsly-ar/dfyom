@@ -104,7 +104,13 @@ export async function home(t: T) {
 
 /** `draft`: the plan is not finalized (a simulation), so it follows the design. */
 export async function connect(t: T, target: Target, draft = false) {
-  for (const o of t.s.plan(t.planId).setups.flatMap((x) => x.operations))
+  // (one marked as cut in Design cannot be changed, and is not in the program)
+  const { alreadyCut = [] } = t.d.doc.parts[t.s.partId]!
+  const cuts = t.s
+    .plan(t.planId)
+    .setups.flatMap((x) => x.operations)
+    .filter((o) => !o.designOperationIds.every((id) => alreadyCut.includes(id)))
+  for (const o of cuts)
     expectOk(
       await t.run(
         'plan.operation.update',

@@ -125,6 +125,7 @@ function EarlierCut({
               uncut.z === undefined ? undefined : withMinus(formatLength(uncut.z, units)),
               runMessages.dro.units[units],
             )}
+            {uncut.since === undefined ? null : ` · ${uncut.since}`}
           </span>
         </div>
       )}

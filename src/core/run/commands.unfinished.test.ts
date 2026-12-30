@@ -141,8 +141,10 @@ describe('starting past an unfinished operation (DF691)', () => {
     expect(links(again.lines)).toBeGreaterThan(0)
     // every operation done: the next start may be a new piece
     expect(links((await checked(t, { setupId, from: second })).program.lines)).toBe(0)
-    // until it is said to be the same (DF1692)
-    const said = await checked(t, { setupId, from: second, piece: 'same' })
+    // "Same" does not count a finished run (DF1692), only the operator's word
+    const same = await checked(t, { setupId, from: second, piece: 'same' })
+    expect(links(same.program.lines)).toBe(0)
+    const said = await checked(t, { setupId, from: second, piece: 'cut' })
     expect(links(said.program.lines)).toBeGreaterThan(0)
   })
 

@@ -209,7 +209,7 @@ A part faced inside a larger stock keeps the **uncut stock top** as its referenc
 
   It is the plan's state at that pause: "if uncut" needs the program's own spot (where it has moved to) uncut then, else "stock top". What an earlier run cut in the piece the program cannot know, so it does not claim the spot is uncut (DF1692). A facing that comes later, or none, adds nothing. Motion is unchanged. Words and room: [grbl.md § Pause messages](../architecture/grbl.md#pause-messages-hardening-df63).
 
-- **DFYOM's Run does not read that text.** The place travels beside the program (`ProgramToolChange.place`, then `jobStart` to the machine host); a lead-in's tool wait names no spot (DF1692).
+- **DFYOM's Run** streams these lines only in the run of a new piece, or a file from its first line ([DF1692](run-operations.md#where-a-wait-names-a-spot)). It does not read that text. The place travels beside the program (`ProgramToolChange.place`, then `jobStart` to the machine host); a lead-in's tool wait names no spot (DF1692).
 
 Tests: `touch-off.test.ts`, `sender.test.ts`, `recovery.test.ts`, `RunMode.run.test.tsx`.
 

@@ -831,7 +831,8 @@ describe('Run mode', () => {
     await preflight.findByText('Inside the travel at this work zero.')
     await t.user.click(preflight.getByRole('combobox', { name: 'Start at' }))
     await t.user.click(screen.getByRole('option', { name: /· Pass 2 · line 17$/ }))
-    const place = 'on Facing 1 floor, 0.50 below the stock top, at X20 Y15'
+    // (never the spot, DF1692)
+    const place = 'on Facing 1 floor, 0.50 below the stock top'
     const leadIn = within(await preflight.findByRole('region', { name: 'Lead-in' }))
     expect(leadIn.getAllByRole('listitem')[1]).toHaveTextContent(
       `Waits at tool 1 (the tool-change dialog): set Z zero ${place}.`,

@@ -42,6 +42,7 @@ import {
   unreadZeroText,
   zeroLevelAt,
 } from '../grbl/sender'
+import { zeroMoved } from '../zero-moved'
 import { envelopeOf, travelFrame, travelRange, type Envelope } from '../grbl/envelope'
 import {
   checkSettingChanges,
@@ -1385,6 +1386,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         }
       }
       c.zWritten = false
+      if (zeroMoved(r.unwrap(), c.workZero, ['x', 'y']) !== undefined) c.sender.zeroMoved()
       c.workZero = r.unwrap()
       log.debug({ workZero: c.workZero }, 'work zero')
       // the reply should find main's mirror current

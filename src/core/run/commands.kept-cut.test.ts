@@ -205,7 +205,7 @@ describe('beside a stopped plan cut', () => {
     expectOk(await finish(t, await quickCut(t, { toolKey: key })))
     // the tool is still known
     expect(d.spindle!.tool!.key).toBe(key)
-    const keep = (s: T) => ({ from: pocketOf(s), keepTool: true, piece: 'same' })
+    const keep = (s: T) => ({ from: pocketOf(s), keepTool: true, piece: 'cut' })
     const refused = async (s: T) =>
       expectErrCode(await (await begin(s, keep(s))).result, 'run.state').issues[0]?.rule
     expect(await refused(t)).toBe('toolDiffers')
@@ -213,7 +213,7 @@ describe('beside a stopped plan cut', () => {
     expect(next.status().operationRecord).toBeDefined()
     expect(await refused(next)).toBe('toolDiffers')
     // the plain resume waits at the tool, then goes on and replaces the journal
-    const resumed = await begin(next, { from: pocketOf(next), piece: 'same' })
+    const resumed = await begin(next, { from: pocketOf(next), piece: 'cut' })
     expect(await waitFor(() => resumed.over() || waits(next))).toBe(true)
     expect(next.status().job?.phase).toBe('toolChange')
     expectOk(await finish(next, resumed))
@@ -345,7 +345,11 @@ describe('the work zero moved since a stop (DF1234)', () => {
     expect(await said(t, resume)).toBeUndefined()
 
     await move(t, 2.5, 0)
-    const moved = await said(t, resume)
+    // (what is cut counts only once it is ticked, DF1692)
+    const { message } = expectErrCode(await check(t, resume), 'plan.check')
+    expect(message).toContain('The X/Y zero was moved since it was cut')
+    const ticked = { ...resume, piece: 'cut' }
+    const moved = await said(t, ticked)
     expect(moved?.x).toBeCloseTo(2.504, 3)
     expect(moved).not.toHaveProperty('y')
     expect(moved?.run.slice(0, 2)).toEqual(ran.slice(0, 2))
@@ -359,12 +363,12 @@ describe('the work zero moved since a stop (DF1234)', () => {
     expect(next.status().operationRecord?.workZero).toEqual(ran)
     const at = next.status().workZero
     await move(next, ran[0]! - at[0], ran[1]! - at[1])
-    expect(await said(next, resume)).toBeUndefined()
+    expect(await said(next, ticked)).toBeUndefined()
     await move(next, 0, -0.2)
-    expect(await said(next, resume)).toEqual({ y: expect.closeTo(-0.2, 3), run: ran })
+    expect(await said(next, ticked)).toEqual({ y: expect.closeTo(-0.2, 3), run: ran })
 
     // it cuts there, and that is the zero the next resume compares with
-    const cut = await begin(next, resume)
+    const cut = await begin(next, ticked)
     expectOk(await finish(next, cut))
     expect(next.status().operationRecord?.workZero?.[1]).toBeCloseTo(ran[1]! - 0.2, 3)
   }, 60_000)

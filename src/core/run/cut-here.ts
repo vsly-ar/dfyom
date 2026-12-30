@@ -12,6 +12,7 @@ import type { PieceFacts } from './piece'
 import { isRunPlan, runPlanHash } from './plan-hash'
 import type { RanMoves, SameMoves } from './ran-moves'
 import type { MachineService } from './service'
+import { zeroMoved, zeroMovedSince } from './zero-moved'
 
 /** One cut the record has, finished or not. */
 export interface MadeCut {
@@ -72,8 +73,11 @@ const unchanged = (plan: PlanDTO, record: OperationRecord): boolean =>
   record.key.endsWith(`:${runPlanHash(plan, record.plan.setupId)}`) &&
   ranToEnd(record)
 
+/** Not one stopped before its last operation cut anything: that one is `skipped`, by its own job. */
 export const ranToEnd = (record: OperationRecord): boolean =>
-  record.operations.every((e) => e.status === 'done' || e.status === 'skipped')
+  record.operations.every(
+    (e) => e.status === 'done' || (e.status === 'skipped' && e.jobId !== record.jobId),
+  )
 
 /**
  * Whether a run of the setup from its beginning makes the same part again: the plan never cut here,
@@ -89,6 +93,31 @@ export const sameAgain = (
   made === undefined ||
   made.length === 0 ||
   (!changed && record.zeroMoved !== true && unchanged(plan, record))
+
+/**
+ * Why the cuts of a real machine's `record` count only by the user's word, undefined: they count
+ * with "Same". The cuts of a run that ended early do as long as nothing else cut since and the X/Y
+ * zero is the one they were made with and was never set elsewhere since, also when it was moved
+ * back. `zeroAt`: where the plan has the zero on the stock now. `next`: a finished run's cuts
+ * before another setup, which has a zero of its own.
+ * Doc: docs/modes/run-operations.md#what-counts-with-same
+ */
+export function cutsUnsure(
+  record: OperationRecord | undefined,
+  m: MachineService,
+  at: { readonly next?: boolean; readonly zeroAt?: readonly [number, number] } = {},
+): string | undefined {
+  if (record === undefined || record.real !== true || m.target !== 'serial') return undefined
+  const { last, moved } = m.cutLedger?.() ?? {}
+  if (last !== undefined && last.jobId !== record.jobId) return `${last.name} ran since`
+  const elsewhere =
+    record.workZero !== undefined &&
+    (zeroMoved(m.status().workZero, record.workZero, ['x', 'y']) !== undefined ||
+      zeroMovedSince(record, m.status().workZero, true, at.zeroAt ?? record.zeroAt) !== undefined)
+  return record.zeroMoved === true || (at.next !== true && (moved === true || elsewhere))
+    ? 'The X/Y zero was moved since it was cut'
+    : undefined
+}
 
 /**
  * Whether the real machine cut otherwise than `plan` has it, as far as its record says at once (the

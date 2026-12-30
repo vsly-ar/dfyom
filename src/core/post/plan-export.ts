@@ -778,7 +778,9 @@ async function exportedPlan(
   const changed = new Set([...(opts.earlier?.changed ?? [])].map(label))
   // DF1629: finished, and changed in the plan since
   const edited = new Set([...(opts.earlier?.edited ?? [])].map(label))
+  const since = opts.earlier?.unsure === undefined ? '' : `. ${opts.earlier.unsure}`
   const finishedOtherwise = (names: readonly string[]): string =>
+    since +
     changedToolpath(names.filter((n) => changed.has(n))) +
     editedSince(names.filter((n) => edited.has(n)))
   // DF1692: why an operation does not count as cut: the last run may well have finished it, on

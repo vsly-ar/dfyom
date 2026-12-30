@@ -17,10 +17,12 @@ import {
 } from '../../../shared/result'
 import { systemTimerHost, type TimerHost, type TimeScale } from '../clock'
 import type { Vec3 } from '../../toolpath/model'
+import { firstCutLine } from '../first-cut'
 import { zeroMoved } from '../zero-moved'
 import { zeroLevels } from '../air-pass-file'
 import {
   withoutSpot,
+  withoutSpots,
   type RunSummary,
   type SenderProgram,
   type ToolChangeInfo,
@@ -130,7 +132,6 @@ import {
 import { programCopies, runLevels, type ProgramCopy } from '../places'
 import {
   endRecord,
-  firstCutLine,
   inOriginFile,
   liveRecord,
   powerLostRecord,
@@ -312,11 +313,25 @@ const cleanReset = (d: Readonly<Record<string, unknown>>): boolean =>
  * its first cut had it. No record is asked.
  * Doc: docs/modes/run-operations.md#where-a-wait-names-a-spot
  */
-const waitNow = (job: Job, tc: ToolChangeInfo): ToolChangeInfo => {
-  const { about } = job
-  const named = about !== undefined && 'spots' in about && about.spots === true && !job.zeroMoved
-  return named ? tc : withoutSpot(tc)
-}
+const waitNow = (job: Job, tc: ToolChangeInfo): ToolChangeInfo =>
+  newPieceRun(job.about) && !job.zeroMoved ? tc : withoutSpot(tc)
+
+const newPieceRun = (about: JobAbout | FileJobAbout | undefined): boolean =>
+  about !== undefined && 'spots' in about && about.spots === true
+
+/**
+ * What the host streams of `program`: outside such a run the lines that name no spot and go to none
+ * (`withoutSpots`; line for line, so everything else counts in the exported ones). A file from its
+ * beginning streams as it is: it says "if uncut", for it cannot know its piece.
+ */
+const programOf = (
+  about: JobAbout | FileJobAbout | undefined,
+  program: SenderProgram,
+): SenderProgram =>
+  newPieceRun(about) ||
+  (about !== undefined && 'file' in about && about.origin?.resumed === undefined)
+    ? program
+    : withoutSpots(program)
 
 const movedFrom = (then: Vec3 | undefined, now: Vec3): boolean =>
   then !== undefined && zeroMoved(now, then, ['x', 'y']) !== undefined
@@ -771,6 +786,8 @@ export class MachineClient implements MachineService {
    * a file or a quick cut replaces no record (docs/modes/run-operations.md#what-else-ran-df1692).
    */
   private readonly ledgers: { [K in TargetKind]: CutLedger }
+  /** DF1692: the zero in the real machine's last status, kept over a disconnect (`followIdleXY`). */
+  private xySeen: Vec3 | undefined
   /**
    * Hardening DF712: the tool in the spindle of the real machine (kept on disk) and of the virtual
    * one (this session's), apart (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712).
@@ -1972,6 +1989,20 @@ export class MachineClient implements MachineService {
     this.updateRecord(job)
   }
 
+  /**
+   * DF1692: whether the X/Y zero of the real machine was set elsewhere after the last cut: what that
+   * run cut then counts only by the user's word (`cutsUnsure`), also once it is moved back.
+   */
+  private followIdleXY(h: HostStatus): void {
+    if (this.conn?.target !== 'serial') return
+    const { serial } = this.ledgers
+    const seen = this.xySeen
+    this.xySeen = h.workZero
+    // (in a run that has cut, the run's own: `followXY`)
+    if (this.job?.cuts === true || serial.last === undefined || serial.moved === true) return
+    if (movedFrom(seen, h.workZero)) this.setLedger('serial', { ...serial, moved: true })
+  }
+
   /** DF1692: whether the X/Y zero moved during the job. */
   private followXY(h: HostStatus): void {
     const { job } = this
@@ -3031,16 +3062,17 @@ export class MachineClient implements MachineService {
     const zeroFrom = untraced ? undefined : this.zeroOfStock(about, newPiece, beforeRecord)
     this.spindleAtStart(program)
     if (small || !untraced) this.markCutSince(small)
+    const streamed = programOf(about, program)
     const r = await this.request({
       type: 'jobStart',
       requestId: '',
       jobId,
       program: {
-        lines: [...program.lines],
-        sections: program.sections.map((s) => ({ ...s })),
-        ...(program.toolChanges === undefined
+        lines: [...streamed.lines],
+        sections: streamed.sections.map((s) => ({ ...s })),
+        ...(streamed.toolChanges === undefined
           ? {}
-          : { toolChanges: program.toolChanges.map(hostToolChange) }),
+          : { toolChanges: streamed.toolChanges.map(hostToolChange) }),
       },
       expect: {
         workZero: [...expect.workZero] as unknown as Vec3,
@@ -3390,6 +3422,7 @@ export class MachineClient implements MachineService {
         // DF342: a kept host's last word on a lost connection
         if (this.conn === undefined) return
         this.hostStatus = m.status
+        this.followIdleXY(m.status)
         this.followXY(m.status)
         this.followSetter(m.status)
         this.followZero(m.status)

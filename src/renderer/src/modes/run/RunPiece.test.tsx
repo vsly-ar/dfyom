@@ -258,7 +258,8 @@ describe('the same piece or a new one (DF694)', () => {
 
   it('in the middle of an operation nothing shows is cut (SF6): says what is there, Start waits', async () => {
     const t = await renderRun()
-    t.machine.uncut = { operation: 'Pocket 1', from: 5, to: 14, z: -3 }
+    const since = 'The X/Y zero was moved since it was cut'
+    t.machine.uncut = { operation: 'Pocket 1', from: 5, to: 14, z: -3, since }
     await connectAndHome(t)
     act(() => runStoreOf(t.bridge).getState().setPreflightOpen(true))
     const d = await dialogOf('Start run?')
@@ -267,7 +268,7 @@ describe('the same piece or a new one (DF694)', () => {
     act(() => runStoreOf(t.bridge).getState().setStartAt({ kind: 'line', line: 15 }))
     expect(
       await d.findByText(
-        /^Not known to be cut: Pocket 1, lines 5–14 · the tool goes down to Z −3\.0+ mm$/,
+        /^Not known to be cut: Pocket 1, lines 5–14 · the tool goes down to Z −3\.0+ mm · The X\/Y zero was moved since it was cut$/,
       ),
     ).toBeVisible()
     const start = () => d.getByRole('button', { name: 'Start at line 15' })

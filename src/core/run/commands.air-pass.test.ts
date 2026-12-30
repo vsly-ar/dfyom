@@ -665,7 +665,7 @@ describe('from a line (AP2)', () => {
     const { program } = expectOk(await check(t, { ...AIR, program: true })) as {
       program: { lines: string[]; points: { line: number; kind: string }[] }
     }
-    const own = program.lines.filter((l) => /^\((Z0 for tool 2|Touch off Z)/.test(l)).slice(0, 2)
+    const own = program.lines.filter((l) => l.startsWith('(Z0 for tool 2')).slice(0, 1)
     expect(own[0]).toMatch(/^\(Z0 for tool 2: .+ floor, 1\.00 below the stock top\)$/)
     const marker = program.lines.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE 2:')) + 1
     const fromLine = program.points.find((p) => p.line > marker)!.line
@@ -673,12 +673,14 @@ describe('from a line (AP2)', () => {
       resume: { programHash: string; leadIn: string[] }
     }
     expect(resume.leadIn).toEqual(expect.arrayContaining(own))
+    // (no spot, DF1692)
+    expect(resume.leadIn.join('\n')).not.toContain('Touch off Z here')
     const r = await begin(t, { ...AIR, fromLine, programHash: resume.programHash })
     expect(await waitFor(() => waits(t))).toBe(true)
     const tc = t.status().job?.toolChange
     expect(tc).toMatchObject({ n: 2, surface: own[0]!.slice('(Z0 for tool 2: '.length, -1) })
     expect(tc?.level).toBeCloseTo(-1, 6)
-    expect(tc?.at).toHaveLength(2)
+    expect(tc?.at).toBeUndefined()
     // Z set at the wait is the zero of that surface, as at the program's own tool change
     expectOk(await t.run('run.workZero.set', { axes: ['z'], values: [0, 0, 20] }, ui))
     expect(await waitFor(() => t.status().zeroLevel === tc?.level)).toBe(true)

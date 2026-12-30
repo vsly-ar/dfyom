@@ -66,12 +66,20 @@ Status: **built** (2026-12-30). A practice run on the virtual machine, or a file
 
 - **Named:** only in a run whose own start said "New piece" and which cuts the plan's first setup from its beginning, with nothing marked as cut (`namesSpots` in `src/core/run/job.ts`, `JobAbout.spots`). It lasts from the start until the run ends, on that connection, as long as the X/Y zero stands where the run's first cutting move had it. A zero set before that move is the run's own; a feed move that may have started counts as a cut. There the wait names the plan's spot, "uncut" where it is.
 - **In every other run no spot is named:** Same, cut, piece not said, a start past the beginning, a resume, after a crash or a lost link, a second setup, a file, an air pass, no record. The wait says "find a spot that is still uncut", or the floor it is on, and no field or text has coordinates (`waitNow` in `run/host/client.ts`, the one way out, and `withoutSpot`). No record, ledger or journal is asked. Why: four versions that worked the spot out from what earlier runs had cut each named one that was gone.
+- **The program goes with it.** What is streamed outside such a run says "Touch off Z where the stock top is still uncut, or keep Z0" and "zero Z on uncut stock top", and the tool does not move to the spot before the wait: it goes where it goes when the plan has no free place (`withoutSpots` in `run/grbl/sender.ts`, put in by the client as it hands the program to the machine host). It changes line for line, so stop lines, resume points and the record's program hash count in the exported lines. Once the zero is moved after a cut, the lines not sent yet change the same way.
+- **An exported file** keeps the plan's spot, "if uncut": it cannot know its piece. Run streams it as it is from its first line; started past it, it names no spot and goes to none.
 - **A lead-in** repeats the surface, never the spot, and windows before a start name none.
+
+#### What counts with "Same"
+
+- **A run that ended early:** what it finished, and its stop line, count without another word only while the X/Y zero is the one they were cut with and was never set elsewhere since, and nothing else cut since on that machine. Else the start is refused with what to tick, "Everything before this start is cut", and the reason: "The X/Y zero was moved since it was cut" or "part.nc ran since" (`cutsUnsure` in `src/core/run/cut-here.ts`; one rule for the pre-flight, the start and agents, for a file's stop line too).
+- **A run that finished:** nothing of it counts in its own setup. Before a later setup it does, unless the zero moved during it or something else cut since; that setup has a zero of its own.
+- **On the virtual machine** neither the zero nor another job is looked at: no piece is spoiled there.
 
 #### What is kept of the last runs
 
 - **The X/Y zero moved after a cut,** also when it was moved back: one flag (`zeroMoved`, in the job and in its record), never cleared but by "New piece". It serves the warning: the next start from the beginning asks for the piece, and the pre-flight says "X/Y zero was moved during the run" (`zeroMoved.inRun`). On the same piece the zero at the first cut is compared with the one that piece was cut at (`JobAbout.cutZero`); another one counts as moved. A file's record keeps the flag for a resume; a file has no piece question, so its run from the beginning starts without it.
-- **A record per plan.** The ledger (`src/core/run/cut-ledger.ts`, `MachineService.cutLedger`) keeps the operation record of the last run of each plan, 20 at most, apart for the real and the virtual machine, and which job cut last. A plan's copy (`plan.duplicate`) reads the record of the plan it was made from. `RunStatus.planRecord` is the newest one while `operationRecord` is another run's.
+- **A record per plan.** The ledger (`src/core/run/cut-ledger.ts`, `MachineService.cutLedger`) keeps the operation record of the last run of each plan, 20 at most, apart for the real and the virtual machine, and which job cut last and whether the X/Y zero was set elsewhere after that (`moved`). A plan's copy (`plan.duplicate`) reads the record of the plan it was made from. `RunStatus.planRecord` is the newest one while `operationRecord` is another run's.
 - **What cut last:** an air pass, a laser test and a run that cut nothing do not count. When the link was lost before the first cut was confirmed, it counts as cut.
 - **A record is replaced at the first cutting move** of the next run of its plan, never by a start alone.
 - **"New piece" at a start ends every record** on that kind of connection at once, also when the start is then refused or stopped before it cuts. "Same" afterwards means the new, uncut blank.
@@ -85,7 +93,9 @@ Status: **built** (2026-12-30). A practice run on the virtual machine, or a file
 - **Not covered:**
   - Z0 is not compared: a Z zero set elsewhere since the last run is not noticed.
   - After a crash the flag of a file's run is lost: the journal has no field for it.
-  - The program's own lines still name the spot as exported, "if uncut", and move over it before the wait: a resume needs the same lines.
+  - During a wait of a new piece's run, a cut made by a jog into the stock is not noticed: the spot is still named.
+  - `plan.warning.list` returns the planned place of a Z reference: the plan's, not one of the clamped piece.
+  - A zero moved and moved back by another program, or while DFYOM is closed, is not noticed.
   - An operation marked as already cut by hand that no record has: its mark says what is gone, as the plan has it now ([cut-state.md](cut-state.md#hand-marks-keep-no-as-cut-geometry-c4-follow-up)).
 - **Tests:** `commands.spots.test.ts` (every kind of start, piece, zero and history in one table), `commands.cut-since.test.ts`, `commands.moved-zero.test.ts`, `src/main/persistence/cut-ledger.test.ts`.
 

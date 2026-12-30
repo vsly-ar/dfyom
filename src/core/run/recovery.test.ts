@@ -636,15 +636,13 @@ describe('the lead-in', () => {
       const [top, floor, again, deep] = starts(program)
       const leadIn = (line: number) => expectOk(resumeProgram(program, line, OPTS_FILE)).leadIn
       const at = leadIn(floor!)
-      expect(at.slice(5, 8)).toEqual([
+      expect(at.slice(5, 7)).toEqual([
         'G53 G0 Z-1',
         '(Z0 for tool 2: Facing 1 floor, 0.50 below the stock top)',
-        '(Touch off Z here, X20 Y15: set Z0 on that surface)',
       ])
-      expect(at[8]).toMatch(/^\(DFYOM TOOL CHANGE 2: /)
+      expect(at[7]).toMatch(/^\(DFYOM TOOL CHANGE 2: /)
       expect(named(leadIn(deep!))).toEqual([
         '(Z0 for tool 3: Pocket 2 floor, 3.00 below the stock top)',
-        '(Touch off Z here, X40 Y30: set Z0 on that surface)',
       ])
       // on the stock top nothing is said, also after a run on a floor
       expect(named(leadIn(top!))).toEqual([])
@@ -654,7 +652,7 @@ describe('the lead-in', () => {
       expect(r.program.lines.slice(r.leadIn.length + 1)).toEqual(program.lines.slice(floor!))
     })
 
-    it('the stock-top spot too when the machine changes tools away from it (DF169)', () => {
+    it('never the spot (DF1692), also when the machine changes tools away from it (DF169)', () => {
       const program = floors(
         testMachine({ toolChange: { z: len('-2'), x: len('-400'), y: len('-700') } }),
       )
@@ -662,7 +660,7 @@ describe('the lead-in', () => {
       const r = expectOk(
         resumeProgram(program, again, { ...OPTS_FILE, topZ: -2, toolChangeXY: [-400, -700] }),
       )
-      expect(named(r.leadIn)).toEqual(['(Touch off Z here, X10 Y10: set Z0 on the stock top)'])
+      expect(named(r.leadIn)).toEqual([])
     })
 
     it.each(['mm', 'in'] as const)('so the run waits with it (%s)', async (units) => {
@@ -676,8 +674,7 @@ describe('the lead-in', () => {
       const tc = rig.phases.at(-1)!.toolChange!
       expect(tc).toMatchObject({ n: 2, surface: expect.stringMatching(/^Facing 1 floor, /) })
       expect(tc.level).toBeCloseTo(-0.5, 2)
-      expect(tc.at?.[0]).toBeCloseTo(20, 2)
-      expect(tc.at?.[1]).toBeCloseTo(15, 2)
+      expect(tc.at).toBeUndefined()
     })
   })
 

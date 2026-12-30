@@ -21,6 +21,8 @@ export interface EarlierCuts {
    * `proven`; the refusal says so.
    */
   readonly edited?: ReadonlySet<string>
+  /** DF1692: why what the last run cut does not count (`cutsUnsure`), for the refusal. */
+  readonly unsure?: string
   /** DF1692: the user says at this start that the piece is new. */
   readonly newPiece?: true
 }

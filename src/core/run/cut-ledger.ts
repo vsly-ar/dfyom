@@ -20,6 +20,8 @@ export const CutLedgerSchema = z.object({
   records: z.array(OperationRecordSchema).max(MOST_PLANS).readonly(),
   /** The job that cut last, with a plan or without. */
   last: z.object({ jobId: z.string().max(200), name: z.string().max(500) }).exactOptional(),
+  /** The X/Y zero was set elsewhere after that cut, moved back or not. */
+  moved: z.literal(true).exactOptional(),
   /** The run the journal was of when a new piece was clamped: it says nothing of this one. */
   ended: z.string().max(200).exactOptional(),
 })
@@ -50,12 +52,14 @@ export const recordOfPlan = (
   planId: string | undefined,
 ): OperationRecord | undefined => ledger.records.find((r) => r.plan?.planId === planId)
 
+const withoutMoved = ({ moved: _moved, ...ledger }: CutLedger): CutLedger => ledger
+
 /** `job` cuts: it is what cut last; its own record replaces its plan's (`withRecord`). */
 export const cutBy = (
   ledger: CutLedger,
   job: { readonly jobId: string; readonly name: string },
 ): CutLedger => ({
-  ...ledger,
+  ...withoutMoved(ledger),
   last: { jobId: job.jobId.slice(0, 200), name: job.name.slice(0, 500) },
 })
 

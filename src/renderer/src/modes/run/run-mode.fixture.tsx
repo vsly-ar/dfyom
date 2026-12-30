@@ -110,7 +110,7 @@ export interface Machine {
   /** DF1629: a finished operation the plan cuts otherwise now, by id. */
   edited?: { id: string; label: string; setupId: string }
   /** SF6: the cuts before a start line `run.job.check` does not know to be made. */
-  uncut?: { operation: string; from: number; to: number; z?: number }
+  uncut?: { operation: string; from: number; to: number; z?: number; since?: string }
   /** DF129 RC3: a file's prepared lines, for `run.job.check { file, fromLine }`. */
   fileLines?: readonly string[]
   /** The plan's program instead of `TWO_PASSES`. */

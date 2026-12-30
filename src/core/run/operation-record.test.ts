@@ -13,7 +13,6 @@ import {
   liveRecord,
   recordKey,
   sameStatuses,
-  firstCutLine,
   standingRecord,
   startRecord,
   type OperationRecord,
@@ -21,6 +20,7 @@ import {
   type RecordJob,
   OperationRecordSchema,
 } from './operation-record'
+import { firstCutLine } from './first-cut'
 import { fileOperations, type RunOperation } from './operations'
 
 /** Three operations of 10 s each over lines 3–12, 13–22, 23–32 (1 s per line), header and footer. */
