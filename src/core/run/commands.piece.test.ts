@@ -489,7 +489,12 @@ describe('the same piece or a new one', () => {
     expect(restored.operations?.endedAt).toBe(journal.updatedAt)
 
     // a fresh launch: the app has nothing but the journal
-    Object.assign(t.client, { lastRun: undefined, record: undefined, opRecord: undefined })
+    Object.assign(t.client, {
+      lastRun: undefined,
+      record: undefined,
+      opRecord: undefined,
+      planRecords: {},
+    })
     expect(t.status().operationRecord).toBeUndefined()
     t.client.restoreLaunch(restored)
     expect(statuses(t)).toEqual(['done', 'stopped'])
@@ -513,7 +518,12 @@ describe('starting past operations after a restart (DF1186)', () => {
     return launchRecord({ journal })
   }
   const forget = (t: T) =>
-    Object.assign(t.client, { lastRun: undefined, record: undefined, opRecord: undefined })
+    Object.assign(t.client, {
+      lastRun: undefined,
+      record: undefined,
+      opRecord: undefined,
+      planRecords: {},
+    })
   /** The second operation's first line in the whole program. */
   const secondLine = async (t: T) => {
     const v = expectOk(await check(t, { program: true, piece: 'same' })) as {

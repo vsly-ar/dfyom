@@ -142,7 +142,8 @@ import {
   type ZRefCandidate,
   type ZRefOutline,
 } from './z-reference'
-import { setupTouchOffs, type TouchOffPlace } from './touch-off'
+import { placeAfter, setupTouchOffs, type TouchOffPlace } from './touch-off'
+import { cutSincePlan } from '../run/cut-here'
 import {
   findPlanDTO,
   findPlanOperation,
@@ -3918,6 +3919,8 @@ export const warningList = defineQuery({
             .setups.map((s) => [s.id, setupTouchOffs(loaded.unwrap(), s, ctx.services.region2d)])
         : [],
     )
+    // DF1692: the last run cut the piece otherwise: no place on it is known to be uncut
+    const cutBefore = cutSincePlan(dto.unwrap(), ctx.services.machine?.status())
     // DF64: the links of every setup whose toolpaths are current, and their findings
     const links: z.output<typeof SetupLinksSchema>[] = []
     if (loaded.isOk()) {
@@ -4115,9 +4118,11 @@ export const warningList = defineQuery({
                   rule: r.zRef.rule,
                   manual: r.zRef.manual,
                 },
-          ...(r.onPlane === undefined ? {} : { onPlane: { ...r.onPlane } }),
+          ...(r.onPlane === undefined
+            ? {}
+            : { onPlane: cutBefore.length > 0 ? {} : { ...r.onPlane } }),
           ...(r.unusable === undefined ? {} : { unusable: { ...r.unusable } }),
-          ...placeDTO(places.get(r.setupId)?.get(r.planOperationId)),
+          ...placeDTO(placeAfter(places.get(r.setupId)?.get(r.planOperationId), cutBefore)),
           candidates: r.candidates.map(candidateDTO),
           pickable: r.pickable.map((p) => ({
             surface: p.surface,

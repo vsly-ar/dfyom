@@ -1132,7 +1132,7 @@ async function exportedPlan(
     exportedFrom,
   )
   // DF978: where Run says to touch off on the stock top, per tool run of this program
-  const places = touchOffPlaces(plan, setup, services.region2d)
+  const places = touchOffPlaces(plan, setup, services.region2d, opts.earlier?.here)
   const steps = machiningSections(setup)
   const stepOf = (i: number) => {
     const s = units.sections[program[i]!]!
@@ -1145,7 +1145,11 @@ async function exportedPlan(
   const runPlace = (i: number): { place?: RunPlace } => {
     const tool = inProgram[i]!.toolSnapshotId
     const z = zRefs.get(inProgram[runStart(i)]!.planOperationId)?.zRef
-    if (!startsRun(i) || places === undefined || z?.top !== true) return {}
+    if (!startsRun(i) || places === undefined || z === undefined) return {}
+    if (!z.top) {
+      const floor = places.floor(stepOf(i), z.surface, z.at)
+      return floor === undefined ? {} : { place: floor }
+    }
     let end = i
     while (inProgram[end + 1]?.toolSnapshotId === tool) end++
     const place = places.run(stepOf(i), stepOf(end), z.blocked === true ? undefined : z.at)

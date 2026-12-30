@@ -12,6 +12,7 @@ import { spotFits, standing } from '../geometry/flat-patch'
 import type { Vec2 } from '../geometry/model'
 import type { RawOff } from '../library/stock'
 import type { ProgramZRef } from '../post/program'
+import type { CutHere } from './earlier-cuts'
 import { setupZero } from './alignment'
 import { cutTest } from './cut'
 import type { LoadedPlan } from './plan'
@@ -46,12 +47,20 @@ export interface TouchOffPlace {
 /** The place at a tool run's start, and `again` where a start inside the run needs another. */
 export interface RunPlace extends TouchOffPlace {
   readonly again?: TouchOffPlace
+  /** DF1692: a new piece would have another place: the last run cut this one. */
+  readonly recut?: true
 }
 
 /** `touchOffPlaces`: by step of the setup's machining order. */
 export interface TouchOffPlaces {
   readonly run: (start: number, end: number, exported?: Vec2) => RunPlace | undefined
   readonly pause: (start: number, at: Vec2 | undefined) => ProgramZRef['stockTop']
+  /** DF1692: a spot `at` on `surface`, a floor, that the last run may have cut; else undefined. */
+  readonly floor: (
+    start: number,
+    surface: string,
+    at: Vec2 | undefined,
+  ) => Pick<RunPlace, 'recut'> | undefined
 }
 
 /** Levels closer than this are one (mm). */
@@ -66,11 +75,16 @@ const SAME_LEVEL = 1e-3
  *
  * `pause` (DF996): what the exported pause before step `start` says of its own spot `at`, as the
  * stock is then; undefined while no faced surface lies beside it.
+ *
+ * `here` (DF1692): what the last run cut in the piece. Its operations count as cut from the start;
+ * where something cut it otherwise, no place on the stock top is known, only what it is not.
+ * `pause` stays as exported: a resume needs the same lines.
  */
 export function touchOffPlaces(
   plan: LoadedPlan,
   setup: SetupDTO,
   port?: Region2dPort,
+  here?: CutHere,
 ): TouchOffPlaces | undefined {
   if (port === undefined || setup.plane !== undefined) return undefined
   const faces = setupFaces(plan, setup.id, port)
@@ -108,7 +122,12 @@ export function touchOffPlaces(
       ...(faced.lower === undefined ? {} : { lower: faced.lower }),
     }
   }
-  const run: TouchOffPlaces['run'] = (start, end, exported) => {
+  const runAfter = (
+    start: number,
+    end: number,
+    exported: Vec2 | undefined,
+    lastCut: number,
+  ): RunPlace | undefined => {
     if (faces.operations[start] === undefined) return undefined
     const toolRadius = radiusOf(start)
     const uncutAt = (k: number, at: Vec2) => uncut(k, at, toolRadius)
@@ -163,7 +182,27 @@ export function touchOffPlaces(
     const again = place(lasting, after, after, held)
     return JSON.stringify(fresh) === JSON.stringify(again) ? fresh : { ...fresh, again }
   }
-  return { run, pause }
+  const lastHere = faces.operations.findLastIndex((o) => here?.same.has(o.id) === true)
+  const run: TouchOffPlaces['run'] = (start, end, exported) => {
+    const fresh = runAfter(start, end, exported, lastCut)
+    if (fresh === undefined || here === undefined) return fresh
+    if (here.other.length > 0) return { ...placeAfter(placeNow(fresh), here.other), recut: true }
+    if (lastHere <= lastCut) return fresh
+    const now = runAfter(start, end, exported, lastHere)
+    if (now === undefined || JSON.stringify(now) === JSON.stringify(fresh)) return fresh
+    return { ...now, recut: true }
+  }
+  const floor: TouchOffPlaces['floor'] = (start, surface, at) => {
+    if (here === undefined || at === undefined) return undefined
+    if (here.other.length > 0) return { recut: true }
+    const holds = (k: number) => {
+      const patch = faces.surfaces[k]?.find((s) => s.id === surface)?.patch
+      const room = toolClearance(radiusOf(start))
+      return patch !== undefined && spotFits(port, patch, room, at, faces.frame)
+    }
+    return lastHere >= start && holds(start) && !holds(lastHere + 1) ? { recut: true } : undefined
+  }
+  return { run, pause, floor }
 }
 
 /** The latest facing of the face before step `k` with some of its floor left. */
@@ -221,6 +260,19 @@ export function setupTouchOffs(
   return out
 }
 
+/** DF1692: `place` once `names` cut the piece, nobody knows where: no spot, only what it is not. */
+export function placeAfter<P extends TouchOffPlace | undefined>(
+  place: P,
+  names: readonly string[],
+): P | TouchOffPlace {
+  if (place === undefined || names.length === 0) return place
+  const all = [...(place.faced === undefined ? [] : [place.faced.label]), ...names]
+  return {
+    faced: { label: [...new Set(all)].join(', ') },
+    ...(place.raw === undefined ? {} : { raw: place.raw }),
+  }
+}
+
 /** The place at the run's start, without the one for a start inside it. */
 export function placeNow(place: RunPlace): TouchOffPlace {
   return {
@@ -233,6 +285,9 @@ export function placeNow(place: RunPlace): TouchOffPlace {
 }
 
 /** The place for a start inside the run (a resume, a start at a line). */
-export function placeAgain(place: RunPlace): TouchOffPlace {
-  return place.again ?? placeNow(place)
+export function placeAgain(place: RunPlace): RunPlace {
+  return {
+    ...(place.again ?? placeNow(place)),
+    ...(place.recut === undefined ? {} : { recut: place.recut }),
+  }
 }

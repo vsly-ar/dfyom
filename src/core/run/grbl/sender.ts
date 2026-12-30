@@ -324,11 +324,13 @@ export function withPlace(
   i: number,
 ): ToolChangeInfo {
   const { place: found, level } = program.toolChanges?.find((c) => c.line === i + 1) ?? {}
-  if (level !== undefined) return { ...tc, level }
+  // DF1692: the program's own spot is not known to be there
+  const { at: _at, spot: _spot, ...bare } = tc
+  if (level !== undefined) return { ...(found?.recut === true ? bare : tc), level }
   if (found === undefined || tc.surface !== undefined) return tc
   const place = placeNow(found)
   const { at } = place
-  if (at === undefined) return { ...tc, place }
+  if (at === undefined) return { ...bare, place }
   return { ...tc, place, at, spot: spotWords(at, programPerUnit(program.lines, i)) }
 }
 

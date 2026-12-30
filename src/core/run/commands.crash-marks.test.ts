@@ -95,6 +95,7 @@ function reopen(t: T, journal: RunJournal) {
     lastRun: undefined,
     record: undefined,
     opRecord: undefined,
+    planRecords: {},
     onDisk: undefined,
     lastAbout: undefined,
     lastProgram: undefined,

@@ -57,6 +57,7 @@ function relaunch(t: T, saved: RunJournal) {
     lastRun: undefined,
     record: undefined,
     opRecord: undefined,
+    planRecords: {},
     onDisk: undefined,
   })
   t.client.restoreLaunch(launchRecord({ journal })!)
@@ -94,7 +95,7 @@ describe('a run that ended before it cut (DF1644)', () => {
   it.each([
     ['at the stop line', (s: Stopped) => ({ fromLine: s.was.rows[2]![3], piece: 'same' })],
     ['at another operation', (s: Stopped) => ({ from: s.drilling, piece: 'cut' })],
-    ['from the beginning', () => ({ toolChangeFirst: true })],
+    ['from the beginning', () => ({ toolChangeFirst: true, piece: 'same' })],
   ])('a start %s stopped at its first wait', async (_, args) => {
     const s = await stopped()
     await abort(s.t, await toFirstWait(s.t, args(s)))
@@ -159,7 +160,7 @@ describe('a run that ended before it cut (DF1644)', () => {
     const disk = k.journal.at(-1)
     const air = await toFirstWait(t, AIR)
     await abort(t, air)
-    await abort(t, await toFirstWait(t, { toolChangeFirst: true }))
+    await abort(t, await toFirstWait(t, { toolChangeFirst: true, piece: 'same' }))
     expect(t.status().operationRecord).toEqual(was.record)
     expect(t.status().lastRun).toEqual(was.last)
     expect(k.journal.at(-1)).toEqual(disk)

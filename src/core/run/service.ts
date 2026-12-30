@@ -288,6 +288,11 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
    * `operations` (DF85's order), and it lives during a run too.
    */
   operationRecord: OperationRecordSchema.exactOptional(),
+  /**
+   * DF1692: the record of the last plan run on this kind of connection, while `operationRecord` is
+   * another run's (`planRecordOf`).
+   */
+  planRecord: OperationRecordSchema.exactOptional(),
   /** DF78: the alignment step of the open connection (docs/modes/alignment.md#state). */
   alignment: AlignmentStepSchema.exactOptional(),
   /**

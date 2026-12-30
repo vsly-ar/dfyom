@@ -91,7 +91,10 @@ export const SenderProgramSchema = z.object({
         n: z.number().int(),
         name: z.string().max(500),
         pauses: z.boolean(),
-        place: TouchOffPlaceSchema.exactOptional(),
+        /** DF1692 `recut`: the program's own spot does not count (`RunPlace`). */
+        place: TouchOffPlaceSchema.extend({
+          recut: z.literal(true).exactOptional(),
+        }).exactOptional(),
         /** DF1552: the level of its Z0 surface (mm, < 0). */
         level: Num.exactOptional(),
       }),

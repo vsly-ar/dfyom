@@ -13,6 +13,7 @@ import { setupAlignment } from '../plan/alignment'
 import type { LoadedPlan } from '../plan/plan'
 import type { SetupDTO } from '../plan/plan.dto'
 import type { Region2dPort } from '../geometry/2d/port'
+import { planRecordOf } from './operation-record'
 import type { Piece } from './piece'
 import type { RunStatus } from './service'
 
@@ -260,7 +261,7 @@ export function confirmStep(
  * Doc: docs/modes/alignment.md#going-on-with-a-stopped-run-df1669
  */
 export function goesOnWithRun(
-  status: Pick<RunStatus, 'lastRun' | 'operationRecord' | 'connection'>,
+  status: Pick<RunStatus, 'lastRun' | 'operationRecord' | 'planRecord' | 'connection'>,
   planId: string,
   setupId: string,
   start: {
@@ -272,8 +273,9 @@ export function goesOnWithRun(
 ): boolean {
   if (start.from === undefined && start.fromLine === undefined) return false
   if (start.piece === 'new' || start.airPass !== undefined) return false
-  const { lastRun: last, operationRecord: record } = status
+  const { lastRun: last } = status
   const serial = status.connection.target === 'serial'
+  const record = planRecordOf(status, serial)
   // a simulated run says nothing of the stock on a real machine, nor the other way round
   return (
     (last?.planId === planId &&
