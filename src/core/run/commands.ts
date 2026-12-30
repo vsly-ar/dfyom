@@ -51,6 +51,7 @@ import {
 import { SURFACE_DEFAULTS } from './surface-probe'
 import { STILL_STATES } from './grbl/sender'
 import { runCalibrationCheck, runCalibrationStart } from './calibration-job'
+import type { LibraryItem } from '../library/library-item'
 import { runQuickCutCheck, runQuickCutStart } from './quick-cut-job'
 import { laserToolRule } from './laser-aim'
 import { laserWay, movesOf } from './laser-stretch'
@@ -227,6 +228,12 @@ function adoptMachineHolds(
   })
 }
 
+const lastSettingsOf = (item: LibraryItem) =>
+  item.controllerSettings.mapOr<Readonly<Record<string, number>> | undefined>(
+    undefined,
+    (s) => s.settings,
+  )
+
 /**
  * The machine a connection emulates: the plan's machine copy or a library machine (DF31,
  * docs/modes/run.md#connect-without-a-plan-df31), with its identity (machine key).
@@ -242,6 +249,8 @@ function connectionMachine(
   libraryId?: string
   /** The library machine as it is now, when it loads. */
   library?: Machine
+  /** DF1682: its controller's `$$` as last kept. */
+  lastSettings?: Readonly<Record<string, number>>
   /** DF172 R2: the tool setter spot (MPos X/Y): the shop's, as the work area. */
   toolSetter?: readonly [number, number]
 }> {
@@ -269,6 +278,7 @@ function connectionMachine(
       found?.state === 'found' && found.item.values instanceof Machine
         ? found.item.values
         : undefined
+    const last = found?.state === 'found' ? lastSettingsOf(found.item) : undefined
     // v0.5 RV7: the spot is the shop's measurement: the library machine's, else the copy's
     const toolSetter = (lib ?? machine.unwrap()).toolSetterAt()
     return machineKeyOf(doc, planId, where).map((key) => ({
@@ -276,6 +286,7 @@ function connectionMachine(
       key: key ?? '',
       ...(libraryId === undefined ? {} : { libraryId }),
       ...(lib === undefined ? {} : { library: lib }),
+      ...(last === undefined ? {} : { lastSettings: last }),
       ...(toolSetter === undefined ? {} : { toolSetter }),
     }))
   }
@@ -290,12 +301,14 @@ function connectionMachine(
     })
   const machine = found.item.values
   const toolSetter = machine.toolSetterAt()
+  const last = lastSettingsOf(found.item)
   // the same hash a plan's unchanged snapshot of this machine has (machine-key.ts)
   return Ok({
     machine,
     key: hashJson(machine.toDTO()),
     libraryId: id,
     library: machine,
+    ...(last === undefined ? {} : { lastSettings: last }),
     ...(toolSetter === undefined ? {} : { toolSetter }),
   })
 }
@@ -382,7 +395,7 @@ export const runConnectionOpen = defineCommand({
     if (m.target !== undefined) return fail('run.busy', 'a connection is already open', { where })
     const chosen = connectionMachine(doc, ctx.services, args, where)
     if (chosen.isErr()) return chosen
-    const { machine, key, libraryId, library = machine } = chosen.unwrap()
+    const { machine, key, libraryId, library = machine, lastSettings } = chosen.unwrap()
     // DF1229: the real machine is the library's as it is now, a plan's copy may be older; the
     // virtual one emulates the copy. The work area is the shop's on both (v0.5 RV7)
     const own = args.target === 'serial' ? library : machine
@@ -402,7 +415,7 @@ export const runConnectionOpen = defineCommand({
         })
       const info = await m.connect(
         { kind: 'serial', path: args.path, baud: args.baud, machineKey: key },
-        profile,
+        { ...profile, ...(lastSettings === undefined ? {} : { lastSettings }) },
       )
       if (info.isErr()) return Err(info.unwrapErr().withContext(where, ctxData))
       const check = settingsCheck(
@@ -687,7 +700,7 @@ export const runWorkAreaRestoreSettings = defineCommand({
   kind: 'effect',
   name: 'run.workArea.restoreSettings',
   summary:
-    'Write back the $20/$21 an interrupted work area calibration left off (status pendingRestore), or keep them.',
+    'Write back the $20/$21 an interrupted work area calibration left off (status pendingRestore), or keep them off (limitsOff too).',
   title: (a) =>
     (a as { keep?: boolean }).keep === true ? 'Keep limits off' : 'Restore limit settings',
   machine: true,
@@ -698,16 +711,16 @@ export const runWorkAreaRestoreSettings = defineCommand({
     const where = 'run.workArea.restoreSettings'
     const m = machineOf(ctx.services, where)
     if (m.isErr()) return Err(m.unwrapErr())
-    const pending = m.unwrap().status().pendingRestore
+    const { pendingRestore: pending, limitsOff } = m.unwrap().status()
+    if (args.keep && (pending ?? limitsOff) !== undefined) {
+      const kept = await m.unwrap().keepLimits?.()
+      return kept?.isErr() === true ? Err(kept.unwrapErr().withContext(where)) : Ok({ lines: [] })
+    }
     if (pending === undefined)
       return fail('run.state', 'no settings are waiting to be written back', {
         where,
         issues: [{ path: [], rule: 'nothingPending', message: 'nothing to restore' }],
       })
-    if (args.keep) {
-      const kept = await m.unwrap().keepLimits?.()
-      return kept?.isErr() === true ? Err(kept.unwrapErr().withContext(where)) : Ok({ lines: [] })
-    }
     const r = await act(
       ctx.services,
       { kind: 'restoreSettings', settings: pending.settings },

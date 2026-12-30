@@ -532,6 +532,16 @@ Hardening DF221 (user 2026-12-02: "Work area calibration assumes the machine has
 - **Not covered:** another sender that connects meanwhile, and two controllers without a USB serial number that have the same steps, travel and library machine.
 - **Tests:** `limits-restore.test.ts` (every way to end, on the loopback emulator), `settings-restore.test.ts`, `reconnect.test.ts`, `LimitsNotice.test.tsx`.
 
+##### Limits found off (DF1682)
+
+Without a readable record DFYOM only knows that a limit was on before. When a real controller connects with `$20=0` or `$21=0`, the place under the connection says **Limits are off** with the limits by name, and offers **Turn on** and **Keep off**.
+
+- **On before** means, per limit: the last connection to this controller had it on (the `$$` this app last knew, else the library machine's [snapshot](../architecture/library.md#controller-settings-snapshot-df231), of the same steps and travel), or, for `$20`, the library machine has soft limits set to on. A machine that leaves them unset does not count, and the library has no field for hard limits. A machine that never had a limit on gets no notice.
+- **A notice only:** nothing is blocked, as many machines have no switches, and nothing is written without the click. Turn on is [the settings write](run-grbl-settings.md#the-write) (backup, read-back); a value the controller refuses is named.
+- **Asked until answered.** The connect stores the limits as off in the snapshot, so the values that were on are noted per controller (`LimitsNote`, in `settings-restore.json`). Keep off is noted there too and holds for that controller until the limit has been on again. A limit the user turns off in the settings counts as kept off.
+- **With a record** ([above](#limits-left-off-df1680)) its restore goes first; the notice names only what the record does not.
+- **Tests:** `limits-restore.test.ts`, `commands.serial.test.ts`, `settings-restore.test.ts`, `LimitsNotice.test.tsx`.
+
 ##### How far past a switch (DF1658)
 
 With the hard limits off only the seek stops an axis at a switch, so a late answer must not let it run on. A watched move is therefore sent on a **leash**: as jogs that GRBL joins into one movement, each to at most `seekLeashMm` past the last position a report gave with the switches open. A switch is never nearer than such a position, so the axis ends at most the leash past it.

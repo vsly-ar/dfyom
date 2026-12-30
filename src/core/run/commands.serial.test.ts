@@ -114,6 +114,42 @@ describe('run commands on a serial target (loopback)', () => {
     expectOk(await t.run('run.connection.close', {}, ui))
   })
 
+  it.each(['planId', 'machineId'] as const)(
+    'DF1682: limits on at the last connection and off now are said, by %s; Turn on writes them',
+    async (by) => {
+      const emulator: { settings: Record<number, number> } = { settings: {} }
+      const t = await setup({
+        serial: (settings) => {
+          emulator.settings = { ...settings, 20: 1, 21: 1, 22: 1 }
+          return { emulator }
+        },
+      })
+      const which = by === 'planId' ? { planId: t.planId } : { machineId: t.s.machineId }
+      const open = async () =>
+        expectOk(await t.run('run.connection.open', { target: 'serial', path: PATH, ...which }, ui))
+      const off = () => t.status().limitsOff?.settings
+      await open()
+      expect(off()).toBeUndefined()
+      expectOk(await t.run('run.connection.close', {}, ui))
+      emulator.settings = { ...emulator.settings, 20: 0, 21: 0 }
+      await open()
+      expect(off()).toEqual({ '20': 1, '21': 1 })
+      // nothing to write back: only kept off, or turned on as any setting
+      expectErrCode(await t.run('run.workArea.restoreSettings', {}, ui), 'run.state')
+      const changes = [
+        { n: 20, value: 1 },
+        { n: 21, value: 1 },
+      ]
+      expectOk(await t.run('run.settings.write', { changes }, ui))
+      expect(off()).toBeUndefined()
+      expectOk(await t.run('run.connection.close', {}, ui))
+      await open()
+      expect(off()).toEqual({ '20': 1, '21': 1 })
+      expectOk(await t.run('run.workArea.restoreSettings', { keep: true }, ui))
+      expect(off()).toBeUndefined()
+    },
+  )
+
   it("DF1051: a connect keeps [OPT:]'s blocks and RX in the snapshot; a copy taken then times with them", async () => {
     const build = { letters: 'VMZHL', blocks: 35, rx: 254 }
     const t = await setup({ serial: (settings) => ({ emulator: { settings, build } }) })

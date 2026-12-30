@@ -728,6 +728,31 @@ export const PendingRestoreSchema = z.object({
 })
 export type PendingRestore = z.output<typeof PendingRestoreSchema>
 
+/** Which controller an entry is about (`sameRecordedController`). */
+export type RecordedController = Pick<
+  PendingRestore,
+  'machineKey' | 'libraryMachineId' | 'serialNumber' | 'frame'
+>
+
+/**
+ * DF1682: a controller connected with limits off that were on before: what the notice offers until
+ * it is answered, and what the user keeps off. A limit seen on again leaves both.
+ * Doc: docs/modes/run.md#limits-found-off-df1682
+ */
+export const LimitsNoteSchema = z.object({
+  machineKey: z.string().max(200),
+  libraryMachineId: z.string().max(200).exactOptional(),
+  serialNumber: z.string().max(200).exactOptional(),
+  frame: z.record(z.string().max(5), z.number().finite()).exactOptional(),
+  /** The values it had while they were on. */
+  on: z.object({
+    '20': z.number().finite().exactOptional(),
+    '21': z.number().finite().exactOptional(),
+  }),
+  keptOff: z.array(z.enum(SEEK_SETTINGS)).max(2),
+})
+export type LimitsNote = z.output<typeof LimitsNoteSchema>
+
 /**
  * `<appData>/settings-restore.json` (DF1680; a file of before holds one `PendingRestore` alone).
  * `done`: records of the app's other copies this one has written back; their files are only read.
@@ -736,6 +761,8 @@ export const SettingsRestoreFileSchema = z.object({
   format: z.literal(2),
   records: z.array(PendingRestoreSchema).max(100),
   done: z.array(z.object({ machineKey: z.string().max(200), at: z.string().max(40) })).max(100),
+  /** DF1682; absent: none. */
+  limits: z.array(LimitsNoteSchema).max(100).exactOptional(),
 })
 
 /** A record and, when it is another copy of the app's, that copy's name. */
@@ -749,6 +776,10 @@ export interface SettingsRestorePort {
   save(record: PendingRestore): Promise<AppResult<void>>
   /** The record has done its job. */
   clear(record: FoundRestore): Promise<void>
+  /** DF1682: the notes of this copy. */
+  notes(): Promise<readonly LimitsNote[]>
+  /** Replaces the controller's note; one that says nothing removes it. */
+  note(note: LimitsNote): Promise<void>
 }
 
 /** The settings that tell one controller from another: steps per mm and travel. */
@@ -771,7 +802,7 @@ export interface ControllerIdentity {
  * written without asking only then. The user may have connected with the wrong machine selected.
  */
 export function sameController(
-  record: PendingRestore,
+  record: Pick<PendingRestore, 'serialNumber' | 'frame'>,
   now: ControllerIdentity & { readonly settings: Readonly<Record<string, number>> },
 ): boolean {
   if (
@@ -788,7 +819,7 @@ export function sameController(
  * and `libraryMachineId` (the library id when both have one, else the key).
  */
 export function pendingRestoreFor(
-  pending: PendingRestore,
+  pending: RecordedController,
   machineKey: string,
   libraryMachineId: string | undefined,
 ): boolean {
@@ -798,7 +829,7 @@ export function pendingRestoreFor(
 }
 
 /** Whether two records are of one controller: the newer replaces the older. */
-export const sameRecordedController = (a: PendingRestore, b: PendingRestore): boolean =>
+export const sameRecordedController = (a: RecordedController, b: RecordedController): boolean =>
   pendingRestoreFor(a, b.machineKey, b.libraryMachineId) &&
   sameController(a, { serialNumber: b.serialNumber, settings: b.frame ?? {} })
 

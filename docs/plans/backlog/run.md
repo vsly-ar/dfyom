@@ -195,10 +195,6 @@ User, 2026-12-29 (TG #1476): a toggle in the Quick slots header between machine 
 
 Until the reset the status keeps `homed` and the confirmed alignment step, though the position is no longer sure. Found with DF1669, by reading. Also check: "Align in the Run panel" may open another setup's panel while a setup change waits.
 
-### DF1682
-
-When the record of an interrupted calibration can't be read, a controller with `$20=0` or `$21=0` connects with a damage notice at most. `$21` is never compared, `$20` only when the machine in the library has soft limits set to on; else the "library differs" notice offers an Update that would store them as off. Jogs are free. Found with DF1680, by reading. Goal: a connect says plainly that limits are off when the library or the last connection had them on, and never stores off without saying so.
-
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

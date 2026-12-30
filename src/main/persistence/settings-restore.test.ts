@@ -84,3 +84,18 @@ it('finds the other copy’s records, never writes its file, and tells it what i
   expect(await two.load()).toEqual([])
   expect(await readFile(join(theirs, SETTINGS_RESTORE_FILE), 'utf8')).toBe(before)
 })
+
+it('keeps a note per controller beside the records, until it says nothing (DF1682)', async () => {
+  const store = storeIn(tmp.dir)
+  expectOk(await store.save(record('a', '1')))
+  const note = { machineKey: 'a', frame: { '130': 400 }, on: { '20': 1 }, keptOff: [] }
+  const twin = { ...note, frame: { '130': 300 } }
+  await store.note(note)
+  await store.note(twin)
+  await store.note({ ...note, keptOff: ['20'] })
+  expect(await storeIn(tmp.dir).notes()).toEqual([twin, { ...note, keptOff: ['20'] }])
+  await store.clear(record('a', '1'))
+  await store.note({ ...note, on: {} })
+  expect(await store.notes()).toEqual([twin])
+  expect(await store.load()).toEqual([])
+})

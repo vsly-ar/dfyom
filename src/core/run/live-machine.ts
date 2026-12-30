@@ -18,6 +18,8 @@ export interface ConnectProfile {
   /** v0.5 RV7: the library machine the connection was made for, and its work area. */
   readonly libraryMachineId?: string | undefined
   readonly workArea?: WorkAreaSetting | undefined
+  /** DF1682: the `$$` the library machine kept from the connection before this one. */
+  readonly lastSettings?: Readonly<Record<string, number>> | undefined
 }
 
 /**

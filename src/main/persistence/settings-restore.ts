@@ -30,6 +30,8 @@ type Kept = Omit<z.output<typeof SettingsRestoreFileSchema>, 'format'>
 type Id = Pick<PendingRestore, 'machineKey' | 'at'>
 
 const NONE: Kept = { records: [], done: [] }
+/** Controllers with a note (DF1682), newest last. */
+const NOTES_KEPT = 100
 /** Notes of `done` kept, newest last: far more than there are calibrations cut short. */
 const DONE_KEPT = 50
 
@@ -100,12 +102,7 @@ export function createSettingsRestoreStore(o: {
     return NONE
   }
 
-  const write = (k: Kept) =>
-    writeFileAtomic(
-      fs,
-      file,
-      `${JSON.stringify({ format: 2, records: k.records, done: k.done })}\n`,
-    )
+  const write = (k: Kept) => writeFileAtomic(fs, file, `${JSON.stringify({ format: 2, ...k })}\n`)
 
   // one after the other: a clear reads and writes the same file as the next save
   let tail: Promise<unknown> = Promise.resolve()
@@ -139,20 +136,21 @@ export function createSettingsRestoreStore(o: {
       inOrder(async () => {
         const read = await readOwn()
         if (read.isErr()) return Err(read.unwrapErr())
-        const { records, done } = read.unwrap()
+        const { records, ...rest } = read.unwrap()
         return write({
+          ...rest,
           records: [...records.filter((r) => !sameRecordedController(r, record)), record],
-          done,
         })
       }),
     clear: (record) =>
       inOrder(async () => {
         const read = await readOwn()
         if (read.isErr()) return
-        const { records, done } = read.unwrap()
+        const { records, done, ...rest } = read.unwrap()
         const { machineKey, at } = record
         if (record.copy === undefined && !listed(records, record)) return
         const left = {
+          ...rest,
           records: records.filter((r) => !same(r, record)),
           done:
             record.copy === undefined || listed(done, record)
@@ -162,6 +160,19 @@ export function createSettingsRestoreStore(o: {
         const cleared = await write(left)
         if (cleared.isErr())
           o.log.warn({ file, err: cleared.unwrapErr().toJSON() }, 'settings restore not removed')
+      }),
+    notes: () => inOrder(async () => (await readOwn()).unwrapOr(NONE).limits ?? []),
+    note: (note) =>
+      inOrder(async () => {
+        const read = await readOwn()
+        if (read.isErr()) return
+        const kept = read.unwrap()
+        const others = (kept.limits ?? []).filter((n) => !sameRecordedController(n, note))
+        const says = Object.keys(note.on).length > 0 || note.keptOff.length > 0
+        const limits = says ? [...others, note].slice(-NOTES_KEPT) : others
+        const written = await write({ ...kept, limits })
+        if (written.isErr())
+          o.log.warn({ file, err: written.unwrapErr().toJSON() }, 'limits note not saved')
       }),
   }
 }

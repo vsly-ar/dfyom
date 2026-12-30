@@ -628,6 +628,8 @@ describe('the pending settings restore (DF221)', () => {
         record = undefined
         return Promise.resolve()
       },
+      notes: () => Promise.resolve([]),
+      note: () => Promise.resolve(),
     }
     return { store, saves, record: () => record }
   }
