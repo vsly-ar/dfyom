@@ -150,7 +150,9 @@ describe('Work area calibration (DF221)', () => {
     await t.user.click(start())
     const confirm = await screen.findByRole('alertdialog', { name: 'Calibrate the work area?' })
     expect(within(confirm).getByText(/\$20=0, \$21=0/)).toBeVisible()
-    expect(within(confirm).getByText(/moves X and Y from end to end, at rapid speed/)).toBeVisible()
+    expect(
+      within(confirm).getByText(/moves X and Y from end to end: out to the far stop switch/),
+    ).toBeVisible()
     await t.user.click(within(confirm).getByRole('button', { name: 'Calibrate' }))
     await waitFor(() => expect(t.calls.axes).toEqual(['x', 'y']))
     expect(await within(dialog()).findByText('X: seeking the far switch…')).toBeVisible()

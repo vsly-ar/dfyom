@@ -134,12 +134,6 @@ The tool-change window covers the place of contact in the view (left open from D
 
 `interruptedLaunch` in `src/core/run/launch.ts` lists an operation cut in sections twice in `lastRun.operations`, so `resumeChanges` may say that the operations were reordered. Found by reading the code with DF1650, not reproduced.
 
-### DF1658
-
-Work area calibration can see a limit switch up to about 200 ms late; its back-off and its rapid feed allow 100 ms (`SEEK_LATENCY_MS`). Cause: when the regular status poll (every 200 ms) is still unanswered, `freshStatus` in `src/core/run/grbl/sender.ts` sends no `?` of its own, does not accept that poll's answer, and so waits for the next regular poll. The axis goes further onto the switch than planned, with hard limits off, and the calibration can end with "still pressed after backing off". Found by reading the code, not reproduced on its own. Recommended: ask again as soon as the outstanding answer is in; test it on fake timers with a poll outstanding.
-
-It probably also explains why the DF780 test in `src/core/run/host/reconnect.test.ts` ("leaves a real one alone") mostly fails when run alone (7 of 8 on 2026-12-28): at 5× on real timers it bears about 175 ms of machine time, 35 ms on the clock. A stall of the computer does the same (DF431), so move that test to fake timers too.
-
 ### DF1659
 
 After "The machine lost power" the marks that run already made in Design stay: automatic ones of a run to its end, or accepted offers ([run-recovery.md](../../modes/run-recovery.md#what-a-run-cut-before-the-power-went-df1652)). The operator must find them alone. Recommended: the dialog lists that run's marks, with "Unmark".
@@ -200,14 +194,6 @@ User, 2026-12-29 (TG #1476): a toggle in the Quick slots header between machine 
 ### DF1679
 
 Until the reset the status keeps `homed` and the confirmed alignment step, though the position is no longer sure. Found with DF1669, by reading. Also check: "Align in the Run panel" may open another setup's panel while a setup change waits.
-
-### DF1680
-
-The work area calibration switches soft and hard limits off (`$20`, `$21`) and restores them at its end. When reports are missing for over 2 s it ends with both still 0 until the next connect, so jogs and runs meanwhile have no protection. Found with DF1658. Goal: restored as soon as the controller answers, and no motion before that.
-
-### DF1681
-
-The rapid part of the seek trusts the travel the controller states (`$130` to `$132`): a switch much nearer than that can be passed by up to 20 mm (DF267's design, measured with DF1658 on the emulator). Real machines have a few mm. Decide: a slower approach, or a first seek at a speed whose stopping distance is a few mm.
 
 ### DF1682
 

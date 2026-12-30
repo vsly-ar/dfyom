@@ -113,6 +113,7 @@ import {
   useLaserSafety,
 } from './LaserHead'
 import { BeamZeroRow } from './LaserAim'
+import { limitsGate } from './LimitsNotice'
 import { SetXyZeroDialog } from './SetXyZeroDialog'
 import { CheckAlignmentDialog } from './CheckAlignmentDialog'
 import { OutlineRow, OutlineTraceDialog } from './OutlineTraceDialog'
@@ -412,6 +413,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       planChosen: plan !== undefined,
       roundBar: stored !== undefined && onUnsupportedStock(stored),
     }).start ??
+    limitsGate(status) ??
     laserGate(status) ??
     realGate ??
     (allCut ? m.allCutGate(info.setup.name) : null)

@@ -407,8 +407,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1654](backlog/run.md#df1654) · S4 · Run · alpha 6 · After a crash the resume may say "reordered" for nothing
 
-- [DF1658](backlog/run.md#df1658) · S2 · Run · alpha 6 · Work area calibration can see a limit switch later than its back-off allows
-
 - [DF1659](backlog/run.md#df1659) · S3 · Run · alpha 6 · After a power loss the marks that run made in Design are not listed
 
 - [DF1651](backlog/run.md#df1651) · S3 · Run · alpha 6 · Go to: pick X and Y in the view, snapping as the Coordinates tool does
@@ -430,10 +428,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1676](backlog/run.md#df1676) · S3 · Run · alpha 6, design first · Quick slots: switch between machine and work coordinates
 
 - [DF1679](backlog/run.md#df1679) · S3 · Run · alpha 6 · Right after a hard limit the status still says homed
-
-- [DF1680](backlog/run.md#df1680) · S1 · Run · alpha 6 · A calibration that loses its reports leaves the limits off
-
-- [DF1681](backlog/run.md#df1681) · S2 · Run · alpha 6 · The calibration may go 20 mm past a switch by rapid
 
 - [DF1682](backlog/run.md#df1682) · S2 · Run · alpha 6 · Limits that are off are not mentioned at a connect
 

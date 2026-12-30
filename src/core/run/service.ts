@@ -292,10 +292,10 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
    */
   keptToolSetter: KeptSetterSchema.exactOptional(),
   /**
-   * Hardening DF237: an interrupted work area calibration's `$20`/`$21` that this connection did
-   * not write back by itself (recorded on another machine or connection, or the write failed):
-   * the values to write, the lines and when the calibration started;
-   * `run.workArea.restoreSettings` writes them (docs/modes/run.md#work-area-calibration-df221).
+   * Hardening DF237: an interrupted work area calibration's `$20`/`$21` that are not written back
+   * (yet, or because the record may be another machine's): the values to write, the lines and when
+   * the calibration started. Nothing moves until `run.workArea.restoreSettings` writes or keeps them
+   * (docs/modes/run.md#limits-left-off-df1680).
    */
   pendingRestore: z
     .object({
@@ -583,6 +583,11 @@ export interface MachineService {
    * controller left as it is (docs/modes/run-laser.md#the-restore). Optional: test fakes.
    */
   headRestore?(restore: boolean): AsyncAppResult<void>
+  /**
+   * DF1680: the `pendingRestore` is not written: the controller stays as it is
+   * (docs/modes/run.md#limits-left-off-df1680). Optional: test fakes.
+   */
+  keepLimits?(): AsyncAppResult<void>
   setTimeScale(scale: TimeScale): AsyncAppResult<void>
   /**
    * DF78: the alignment step of the open connection (docs/modes/alignment.md#state). Every status

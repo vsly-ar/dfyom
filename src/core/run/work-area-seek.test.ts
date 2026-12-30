@@ -19,6 +19,7 @@ import {
   type SeekProgress,
 } from './work-area-seek'
 import type { Vec3 } from '../toolpath/model'
+import { seekLeashMm } from './work-area'
 
 const SETTINGS = {
   20: 1,
@@ -167,6 +168,11 @@ const spec = (
   ...extra,
 })
 
+/** The jog lines, and what they say (a move is many jogs since DF1658). */
+const jogs = (sent: readonly string[]) => sent.filter((l) => l.startsWith('$J='))
+const feedOf = (l: string) => Number(/F([\d.]+)$/.exec(l)?.[1])
+const xOf = (l: string) => Number(/X(-?[\d.]+)/.exec(l)?.[1])
+
 describe('runWorkAreaSeek (DF221)', () => {
   it('measures X and Y between their switches and puts $20/$21 back', async () => {
     const emu = homed(BOTH_ENDS)
@@ -191,8 +197,14 @@ describe('runWorkAreaSeek (DF221)', () => {
     const writes = t.sent.filter((l) => /^\$\d+=/.test(l))
     expect(writes).toEqual(['$20=0', '$21=0', '$20=1', '$21=1'])
     expect(t.settings()).toEqual({ 20: 1, 21: 1 })
-    // the far seek is bounded: 110 % of $130 + 10 mm from the home touch, at the fast feed (500: $25)
-    expect(t.sent).toContain(`$J=G21 G53 X${(x!.home - 450).toFixed(3).replace(/\.?0+$/, '')} F500`)
+    // the far seek runs at the fast feed (500: $25), never sent further than its leash (DF1658)
+    const furthest = Math.min(
+      ...jogs(t.sent)
+        .filter((l) => l.includes('X'))
+        .map(xOf),
+    )
+    expect(furthest).toBeLessThan(-402)
+    expect(furthest).toBeGreaterThanOrEqual(-402 - seekLeashMm(spec(['x']).settings, 0, 500))
     expect(steps.map((s) => `${s.step}${s.axis ?? ''}`)).toEqual([
       'settings',
       'raise',
@@ -245,10 +257,6 @@ describe('runWorkAreaSeek (DF221)', () => {
 
   // ── DF267: rapids, the margin, the estimate too large or too small, the next axis along ──
 
-  const jogs = (sent: readonly string[]) => sent.filter((l) => l.startsWith('$J='))
-  /** The feed of a jog line. */
-  const feedOf = (l: string) => Number(/F([\d.]+)$/.exec(l)?.[1])
-
   it('rapids to the margin short of the expected far switch, then seeks at the homing feed (DF267)', async () => {
     const emu = homed(BOTH_ENDS)
     const t = port(emu)
@@ -263,8 +271,9 @@ describe('runWorkAreaSeek (DF221)', () => {
     expect((v * v) / (2 * 200) + v * 0.1).toBeLessThanOrEqual(20.001)
     expect(feedOf(rapid!)).toBeGreaterThan(500)
     expect(feedOf(rapid!)).toBeLessThanOrEqual(6000)
-    // then the bounded seek at $25
-    expect(t.sent).toContain(`$J=G21 G53 X${fmt(home - 450)} F500`)
+    // then the seek at $25
+    const beyond = jogs(t.sent).filter((l) => xOf(l) < home - 360 && feedOf(l) > 60)
+    expect(new Set(beyond.map(feedOf).slice(0, 5))).toEqual(new Set([500]))
     // back: a rapid to the margin short of the home switch
     expect(jogs(t.sent).some((l) => l.includes(`X${fmt(home - 40)} `) && feedOf(l) > 500)).toBe(
       true,
@@ -297,7 +306,8 @@ describe('runWorkAreaSeek (DF221)', () => {
     const home = r.axes[0]!.home
     expect(r.axes[0]!.travel).toBeCloseTo(402, 1)
     expect(jogs(t.sent).some((l) => l.includes(`X${fmt(home - 270)} `))).toBe(true)
-    expect(t.sent).toContain(`$J=G21 G53 X${fmt(home - 450)} F500`)
+    const beyond = jogs(t.sent).filter((l) => xOf(l) < home - 270 && feedOf(l) > 60)
+    expect(new Set(beyond.map(feedOf).slice(0, 5))).toEqual(new Set([500]))
     // a library travel larger than $130 widens the bound
     const emu2 = homed({ x: { min: -480, max: 0 }, y: { min: -301, max: 0 }, z: { max: 0 } })
     const t2 = port(emu2)
@@ -305,7 +315,6 @@ describe('runWorkAreaSeek (DF221)', () => {
       await runWorkAreaSeek(t2.port, spec(['x'], { libraryTravel: [450, 300, 80] })),
     )
     expect(r2.axes[0]!.travel).toBeCloseTo(480, 1)
-    expect(t2.sent).toContain(`$J=G21 G53 X${fmt(r2.axes[0]!.home - 505)} F500`)
   })
 
   it('every home switch first, then Y rides along on X’s rapid home (DF267)', async () => {
@@ -330,11 +339,11 @@ describe('runWorkAreaSeek (DF221)', () => {
     expect(x!.travel).toBeCloseTo(402, 1)
     expect(y!.travel).toBeCloseTo(301, 1)
     expect(x!.lostSteps || y!.lostSteps).toBe(false)
-    // one jog moves X home and Y toward its far switch (300 − 30 mm out); Y's own rapid is not sent
+    // one move takes X home and Y toward its far switch (300 − 30 mm out); no rapid of Y alone
     const both = jogs(t.sent).filter((l) => /X-?[\d.]+ Y-?[\d.]+/.test(l))
-    expect(both).toHaveLength(1)
-    expect(both[0]).toContain(`X${fmt(x!.home - 40)} Y${fmt(y!.home - 270)}`)
-    expect(jogs(t.sent).filter((l) => l.includes(`Y${fmt(y!.home - 270)}`))).toHaveLength(1)
+    expect(both.at(-1)).toContain(`X${fmt(x!.home - 40)} Y${fmt(y!.home - 270)}`)
+    const last = t.sent.indexOf(both.at(-1)!)
+    expect(jogs(t.sent.slice(0, last)).some((l) => /G53 Y-[1-9]\d/.test(l))).toBe(false)
     // Z never moves with them
     expect(jogs(t.sent).some((l) => /Z/.test(l) && /[XY]/.test(l))).toBe(false)
     expect(t.settings()).toEqual({ 20: 1, 21: 1 })
