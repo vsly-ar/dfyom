@@ -160,16 +160,6 @@ Recommendation: one place beside Start that always says why it is not ready: bus
 
 While the floating Jog panel is open, `G` and `Ctrl/Cmd+G` do nothing, because the panel counts as a dialog. Found with DF1661. Decide whether the panel should count for these keys.
 
-### DF1668
-
-User's machine, 2026-12-29 20:47: eight minutes into a real run the suspend key of a Bluetooth keyboard (reconnected 6 s before, perhaps a phantom key) sent the computer to sleep; it did not come back and the job was lost. The app only blocks idle sleep (`keepAwake` in `src/main/machine/electron.ts`), which an explicit key or menu passes.
-
-Goal: on Linux hold a logind block lock on sleep and on the suspend and hibernate keys from the start of a real run to its end; say so when the lock can't be had. Look at what macOS and Windows allow.
-
-### DF1669
-
-User, 2026-12-29 (TG #1476): chips triggered the Y limit switch in the last pass; after clearing it the run could not be resumed because the alignment had to be completed first. DF1656 gave only the setup-change window a "Skip alignment". Goal: every window that starts, resumes or continues a run offers the skip; after an interrupted run a check of the alignment is suggested, never required.
-
 ### DF1673
 
 User, 2026-12-29 (TG #1476): a quick cut "Anchor mark": a shallow mark (0.2 mm by default) at exact coordinates, typically the work zero, without a move in X or Y, with the current or a chosen tool. In Calibration, to check X and Y zero later (after homing again): cut (opens quick cuts with it chosen), go to it, and adjust the work zero from here after jogging onto the mark. The project keeps the mark's coordinates.

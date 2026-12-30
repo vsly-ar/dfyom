@@ -1880,6 +1880,41 @@ describe('run commands', () => {
     })
   })
 
+  // DF1669: docs/modes/alignment.md#going-on-with-a-stopped-run-df1669
+  it('a run stopped by an alarm goes on without its alignment; another piece waits for it', async () => {
+    const t = await setup()
+    expectOk(await t.open({ prepare: true }))
+    const { id: setupId, operations } = t.s.plan(t.planId).setups[0]!
+    const points = [{ name: 'Back right', source: { corner: 'top back right' } }]
+    expectOk(await t.run('plan.alignment.set', { planId: t.planId, setupId, points }, ui))
+    expectOk(await t.run('run.align.skip', { planId: t.planId, setupId }, ui))
+    const { result } = await runIntoLongCut(t)
+    // chips on the limit switch
+    expectOk(await t.client.simulateInput('x', true))
+    expectErrCode(await result, 'machine.alarm')
+    expectOk(await t.client.simulateInput('x', false))
+    expectOk(await t.run('run.machine.resetUnlock', {}, ui))
+    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    // the alarm lost the position, and the step with it
+    expect(t.status().alignment).toBeUndefined()
+    const { jobId } = expectOk(await t.run('run.machine.home', {}, ui)) as { jobId: string }
+    expectOk(await t.d.job(jobId).unwrap().result)
+    expect(t.status().lastRun).toMatchObject({ planId: t.planId, setupId })
+    expect(t.status().lastRun?.outcome).not.toBe('done')
+    const rule = async (args: object) => {
+      const r = await t.job('run.job.start', { planId: t.planId, ...args })
+      let ended = false
+      void r.result.then(() => (ended = true))
+      await waitFor(() => ended || t.status().job !== undefined)
+      if (!ended) await t.run('job.abort', { jobId: r.jobId })
+      const end = await r.result
+      return end.isErr() ? end.unwrapErr().issues[0]?.rule : undefined
+    }
+    expect(await rule({})).toBe('alignmentPending')
+    expect(await rule({ from: operations[1]!.id, piece: 'new' })).toBe('alignmentPending')
+    expect(await rule({ from: operations[1]!.id })).not.toBe('alignmentPending')
+  })
+
   it('job.pause holds, job.resume resumes, job.abort stops; close is refused while running', async () => {
     const t = await setup()
     expectOk(await t.open({ prepare: true }))

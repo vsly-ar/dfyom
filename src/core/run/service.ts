@@ -213,6 +213,8 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
        * (`run.job.continue { keepTool }`, docs/modes/run-air-pass.md#keep-this-tool-ap2).
        */
       mayKeepTool: z.literal(true).exactOptional(),
+      /** DF1668: a real run on Linux without the lock on sleep keys and menus (docs/modes/run-recovery.md#sleep-keys-and-menus-df1668). */
+      canSleep: z.literal(true).exactOptional(),
       /** The operation of the line being acknowledged (M7). */
       planOperationId: z.string().exactOptional(),
       /**
