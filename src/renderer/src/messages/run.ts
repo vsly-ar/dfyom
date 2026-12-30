@@ -1446,12 +1446,18 @@ export const runMessages = {
       /** DF239: an alarm or error ended it, the settings written back. */
       settingsBack: 'Hard and soft limits are back as before.',
       notRestored:
-        'Hard and soft limits were not written back: write them below, or DFYOM writes them back when it connects to this machine again.',
+        'Hard and soft limits are still off. Nothing moves until they are back: DFYOM writes them as soon as the controller answers, also after a new connection.',
       restored: (lines: string) =>
         `Restored ${lines}: an interrupted work area calibration had turned them off.`,
       pending: (lines: string, date: string) =>
         `Not written back: ${lines} (a work area calibration interrupted on ${date} left them changed).`,
       writeBack: (lines: string) => `Write ${lines}`,
+      /** DF1680: under the connection, until they are written or kept. */
+      limitsOff: 'Limits still off',
+      limitsOffHint:
+        'A work area calibration was cut short with soft and hard limits off. Nothing moves until they are written back; DFYOM does that itself when it knows the controller. Keep them off if this is another machine.',
+      limitsRestore: 'Restore',
+      limitsKeep: 'Keep off',
       result: 'Calibration result',
       /** DF268: one line per axis: the travel between the switches. */
       resultLine: (axis: string, travel: string, unit: string) => `${axis} ${travel} ${unit}`,
@@ -3096,6 +3102,7 @@ export const runMessages = {
     settingsMismatch: 'The controller’s settings differ from the plan’s machine (see Connection).',
     laserMode: 'The controller is in laser mode (see Connection).',
     headRestore: 'The spindle’s settings are not restored after the laser (see Connection).',
+    limitsRestore: 'Soft and hard limits are off after a work area calibration (see Connection).',
     cancel: 'Cancel',
     /** Resume mode (M5, docs/modes/run-machine.md#section-resume-m5). */
     resumeTitle: 'Resume run?',

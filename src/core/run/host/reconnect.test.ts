@@ -618,7 +618,7 @@ describe('the pending settings restore (DF221)', () => {
     let record = initial
     const saves: PendingRestore[] = []
     const store: SettingsRestorePort = {
-      load: () => Promise.resolve(record),
+      load: () => Promise.resolve(record === undefined ? [] : [record]),
       save: (r) => {
         saves.push(r)
         record = r
@@ -640,6 +640,7 @@ describe('the pending settings restore (DF221)', () => {
   const pending: PendingRestore = {
     format: 1,
     machineKey: 'k',
+    frame: { '130': 60, '131': 60 },
     settings: { '20': 1, '21': 1 },
     at: '2026-12-02T10:00:00.000Z',
   }
@@ -839,7 +840,13 @@ describe('the pending settings restore (DF221)', () => {
     expect(r.axes[0]!.travel).toBeGreaterThan(60)
     // the originals were kept while it ran, and forgotten once restored
     expect(m.saves).toEqual([
-      { ...pending, libraryMachineId: 'lib-1', settings: { '20': 0, '21': 0 } },
+      {
+        ...pending,
+        libraryMachineId: 'lib-1',
+        serialNumber: loopbackSerialNumber(0),
+        frame: expect.objectContaining({ '130': 60, '131': 60 }),
+        settings: { '20': 0, '21': 0 },
+      },
     ])
     expect(m.record()).toBeUndefined()
     expect(client.status().pendingRestore).toBeUndefined()

@@ -664,6 +664,10 @@ export function seekErrorFlags(e: Pick<AppError, 'frames'>): {
   }
 }
 
+/** Whether the error is of a calibration that ran, so it may have written the settings. */
+export const seekRan = (e: Pick<AppError, 'frames'>): boolean =>
+  e.frames.some((x) => x.where === WHERE && x.data?.['restored'] !== undefined)
+
 /** The virtual machine's stop switches lie this far outside the travel (mm, beyond any homing scatter). */
 export const VIRTUAL_SWITCH_BEYOND_MM = 3
 
@@ -689,7 +693,7 @@ export function virtualLimitSwitches(
 
 // ── The pending restore (main keeps it while the settings are off) ─────────────────────────
 
-/** `<appData>/settings-restore.json`: what to write back if the calibration could not. */
+/** One calibration's original values: what to write back if it could not. */
 export const PendingRestoreSchema = z.object({
   format: z.literal(1),
   /** The connection's machine key (the library machine or the plan's copy). */
@@ -700,6 +704,9 @@ export const PendingRestoreSchema = z.object({
    * work area margin): the library id still names the machine at the next connect.
    */
   libraryMachineId: z.string().max(200).exactOptional(),
+  /** DF1680: which controller the values were read from (`sameController`); absent: before it. */
+  serialNumber: z.string().max(200).exactOptional(),
+  frame: z.record(z.string().max(5), z.number().finite()).exactOptional(),
   /** The original values. */
   settings: z.object({ '20': z.number().finite(), '21': z.number().finite() }),
   /** ISO time the calibration started. */
@@ -707,12 +714,59 @@ export const PendingRestoreSchema = z.object({
 })
 export type PendingRestore = z.output<typeof PendingRestoreSchema>
 
-/** Main's store of the pending restore (src/main/persistence/settings-restore.ts). */
+/**
+ * `<appData>/settings-restore.json` (DF1680; a file of before holds one `PendingRestore` alone).
+ * `done`: records of the app's other copies this one has written back; their files are only read.
+ */
+export const SettingsRestoreFileSchema = z.object({
+  format: z.literal(2),
+  records: z.array(PendingRestoreSchema).max(100),
+  done: z.array(z.object({ machineKey: z.string().max(200), at: z.string().max(40) })).max(100),
+})
+
+/** A record and, when it is another copy of the app's, that copy's name. */
+export type FoundRestore = PendingRestore & { readonly copy?: string }
+
+/** Main's store of the pending restores (src/main/persistence/settings-restore.ts). */
 export interface SettingsRestorePort {
-  load(): Promise<PendingRestore | undefined>
-  /** Durable before it resolves Ok; the calibration is refused when it fails. */
+  /** The records not written back yet, this copy's first, then the other copies'. */
+  load(): Promise<readonly FoundRestore[]>
+  /** Replaces the machine's record; durable before it resolves Ok, else the calibration is refused. */
   save(record: PendingRestore): Promise<AppResult<void>>
-  clear(): Promise<void>
+  /** The record has done its job. */
+  clear(record: FoundRestore): Promise<void>
+}
+
+/** The settings that tell one controller from another: steps per mm and travel. */
+const FRAME_SETTINGS = ['100', '101', '102', '130', '131', '132'] as const
+
+export function frameSettings(settings: Readonly<Record<string, number>>): Record<string, number> {
+  return Object.fromEntries(
+    FRAME_SETTINGS.flatMap((k) => (settings[k] === undefined ? [] : [[k, settings[k]]])),
+  )
+}
+
+/** What a connection knows of its controller's identity. */
+export interface ControllerIdentity {
+  /** The USB serial number; many adapters have none. */
+  readonly serialNumber?: string | undefined
+}
+
+/**
+ * DF1680: whether nothing speaks against `record` being read from this controller: values are
+ * written without asking only then. The user may have connected with the wrong machine selected.
+ */
+export function sameController(
+  record: PendingRestore,
+  now: ControllerIdentity & { readonly settings: Readonly<Record<string, number>> },
+): boolean {
+  if (
+    record.serialNumber !== undefined &&
+    now.serialNumber !== undefined &&
+    record.serialNumber !== now.serialNumber
+  )
+    return false
+  return Object.entries(record.frame ?? {}).every(([k, v]) => now.settings[k] === v)
 }
 
 /**
@@ -729,14 +783,22 @@ export function pendingRestoreFor(
   return pending.machineKey === machineKey
 }
 
-/** The settings of `pending` the controller (its `$$`) does not have; empty: nothing to write. */
+/** Whether two records are of one controller: the newer replaces the older. */
+export const sameRecordedController = (a: PendingRestore, b: PendingRestore): boolean =>
+  pendingRestoreFor(a, b.machineKey, b.libraryMachineId) &&
+  sameController(a, { serialNumber: b.serialNumber, settings: b.frame ?? {} })
+
+/**
+ * The limits of `pending` that are still off in the controller's `$$`; empty: nothing to write. Only
+ * a value the calibration wrote (0) is replaced: another one is somebody's since (DF1680).
+ */
 export function restoreNeeded(
   pending: PendingRestore,
   current: Readonly<Record<string, number>>,
 ): Partial<Record<SeekSetting, number>> {
   const out: Partial<Record<SeekSetting, number>> = {}
   for (const k of SEEK_SETTINGS)
-    if (current[k] !== pending.settings[k]) out[k] = pending.settings[k]
+    if (current[k] === 0 && pending.settings[k] !== 0) out[k] = pending.settings[k]
   return out
 }
 

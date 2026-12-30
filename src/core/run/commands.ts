@@ -687,13 +687,14 @@ export const runWorkAreaRestoreSettings = defineCommand({
   kind: 'effect',
   name: 'run.workArea.restoreSettings',
   summary:
-    'Write back the $20/$21 an interrupted work area calibration left changed (status pendingRestore).',
-  title: () => 'Restore limit settings',
+    'Write back the $20/$21 an interrupted work area calibration left off (status pendingRestore), or keep them.',
+  title: (a) =>
+    (a as { keep?: boolean }).keep === true ? 'Keep limits off' : 'Restore limit settings',
   machine: true,
   agentTool: false,
-  args: Empty,
+  args: z.object({ keep: z.boolean().default(false) }),
   result: z.object({ lines: z.array(z.string()) }),
-  async run(_doc, _args, ctx) {
+  async run(_doc, args, ctx) {
     const where = 'run.workArea.restoreSettings'
     const m = machineOf(ctx.services, where)
     if (m.isErr()) return Err(m.unwrapErr())
@@ -703,6 +704,10 @@ export const runWorkAreaRestoreSettings = defineCommand({
         where,
         issues: [{ path: [], rule: 'nothingPending', message: 'nothing to restore' }],
       })
+    if (args.keep) {
+      const kept = await m.unwrap().keepLimits?.()
+      return kept?.isErr() === true ? Err(kept.unwrapErr().withContext(where)) : Ok({ lines: [] })
+    }
     const r = await act(
       ctx.services,
       { kind: 'restoreSettings', settings: pending.settings },

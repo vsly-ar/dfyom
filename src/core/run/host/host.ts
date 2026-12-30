@@ -3139,6 +3139,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       ? r.unwrap().positionUnverified
       : seekErrorFlags(r.unwrapErr()).positionUnverified
     if (unverified && c.homed) c.positionUnverified = true
+    // DF1680: off until `restoreSettings` writes them
+    if (r.isErr() && !seekErrorFlags(r.unwrapErr()).restored) {
+      for (const k of SEEK_SETTINGS) c.settings[k] = 0
+      if (c.envelope !== undefined) c.envelope = { ...c.envelope, softLimits: false }
+    }
     if (conn === c) await c.sender.freshStatus()
     status.now()
     if (r.isErr()) {
@@ -3162,16 +3167,31 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.job !== undefined) return stateError('never during a run', state)
     if (state !== 'Idle' && !state.startsWith('Alarm'))
       return stateError(`cannot write settings in state ${state}`, state)
+    // DF1680: asked again and again after a calibration: never into a controller that does not
+    // answer, whose silence would only end the connection
+    if (inCriticalAlarm(c)) return stateError('reset the controller first', state)
+    const now = await c.sender.freshStatus()
+    if (now === undefined || conn !== c)
+      return fail('machine.connection', 'no status report from the controller', { where })
+    if (now.state !== 'Idle' && !now.state.startsWith('Alarm'))
+      return stateError(`cannot write settings in state ${now.state}`, now.state)
     const lines = settingLines(settings)
+    let refused: AppError | undefined
     for (const k of SEEK_SETTINGS) {
       const v = settings[k]
       if (v === undefined) continue
       const w = await c.sender.command(`$${k}=${v}`)
-      if (w.isErr()) return Err(w.unwrapErr().withContext(where))
+      if (w.isErr()) {
+        refused ??= w.unwrapErr().withContext(where)
+        // DF1680: one the controller does not take (`$20=1` without homing) leaves the other
+        if (w.unwrapErr().code === 'machine.error') continue
+        return Err(refused)
+      }
       c.settings[k] = v
       if (k === '20' && c.envelope !== undefined)
         c.envelope = { ...c.envelope, softLimits: v !== 0 }
     }
+    if (refused !== undefined) return Err(refused)
     c.settingsRestored = lines
     log.info({ lines }, 'settings restored after an interrupted work area calibration')
     status.now()

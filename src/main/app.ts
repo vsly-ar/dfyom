@@ -405,6 +405,7 @@ void app.whenReady().then(async () => {
     // DF221: the original $20/$21 while Work area calibration has them off
     settingsRestore: createSettingsRestoreStore({
       appData: app.getPath('userData'),
+      others: otherCopies(app.getPath('userData')),
       log: log.child({ scope: 'run.settingsRestore' }),
       onDamage,
     }),
