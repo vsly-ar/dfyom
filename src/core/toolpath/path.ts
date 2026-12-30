@@ -233,6 +233,9 @@ const same = (a: Vec3, b: Vec3) =>
   Math.abs(a[1] - b[1]) <= EPSILON &&
   Math.abs(a[2] - b[2]) <= EPSILON
 
+/** GRBL takes an arc that turns less than 5e-7 rad for a full circle (`ARC_ANGULAR_TRAVEL_EPSILON`). */
+const LEAST_SWEEP = 1e-6
+
 /**
  * Collects passes of moves and tracks the position, so every move starts where the previous
  * one ended. Arcs are split into pieces of at most 180° (unambiguous for G2/G3 and previews).
@@ -297,8 +300,10 @@ export class MoveBuilder {
     const slowed = feed < full && (kind === 'rough' || kind === 'through')
     // AC6: the engagement measured along the move (adaptive passes), kept on each of its pieces
     const e = engagement === undefined ? {} : { engagement: Math.round(engagement * 10) / 10 }
-    if (seg.kind === 'line') {
-      const to: Vec3 = [seg.to[0], seg.to[1], z1]
+    // a sliver of an arc is a line, or nothing: with its end on its start it reads as a full circle
+    if (seg.kind === 'line' || Math.abs(seg.sweep) <= LEAST_SWEEP) {
+      const [x, y] = seg.kind === 'line' ? seg.to : segPoint(seg, 1)
+      const to: Vec3 = [x, y, z1]
       if (this.current !== undefined && same(this.current, to)) return
       this.push({ kind: 'line', to, feed, role, ...e }, to)
       return

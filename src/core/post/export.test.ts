@@ -159,6 +159,35 @@ describe('toMachiningProgram', () => {
     })
   })
 
+  describe('an arc whose ends are one point (never a full circle)', () => {
+    const withArc = (arc: { to: [number, number, number]; center: [number, number] }): Toolpath =>
+      toolpath('a', 'em6', 12000, [
+        { kind: 'rapid', to: [10, 0, 10], role: 'traverse' },
+        { kind: 'line', to: [10, 0, -1], feed: 300, role: 'plunge' },
+        { kind: 'arc', ...arc, cw: true, feed: 1000, role: 'cut' },
+        { kind: 'line', to: [0, 0, -1], feed: 1000, role: 'cut' },
+        { kind: 'rapid', to: [0, 0, 10], role: 'retract' },
+      ])
+    const run = (tp: Toolpath) => exportProgram(exportInput([operation(tp, endMill(6))]), OPTS)
+    const arcs = (lines: readonly string[]) => lines.filter((l) => / I-?[\d.]+ J/.test(l))
+
+    it('is dropped, and keeps its Z as a line', () => {
+      const flat = expectOk(run(withArc({ to: [10, 0, -1], center: [-90, 0] })))
+      expect(arcs(flat.lines)).toEqual([])
+      const down = expectOk(run(withArc({ to: [10, 0, -1.5], center: [-90, 0] })))
+      expect(arcs(down.lines)).toEqual([])
+      expect(down.lines).toContain('Z-1.5 F1000')
+      // the end a rounding step on the wrong side of the start
+      const back = expectOk(run(withArc({ to: [10, 1e-9, -1], center: [-90, 0] })))
+      expect(back.program.blocks.some((b) => b.kind === 'arc')).toBe(false)
+    })
+
+    it('refuses any other arc over 180°', () => {
+      const e = expectErrCode(run(withArc({ to: [0, 10, -1], center: [0, 0] })), 'model.invariant')
+      expect(e.issues[0]).toMatchObject({ rule: 'arcSweep' })
+    })
+  })
+
   it('keeps drill cycles as drill blocks; the post expands them (never G81–G83); inch programs peck back to 0.02″', () => {
     const zs = (units: 'mm' | 'in') => {
       const p = expectOk(

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { Contour } from '../geometry/model'
-import { offsetRing, segLength, segPoint, segsLength, walkRing, type Seg } from './path'
+import {
+  MoveBuilder,
+  offsetRing,
+  segLength,
+  segPoint,
+  segsLength,
+  walkRing,
+  type Seg,
+} from './path'
 
 const rect: Contour = { kind: 'rectangle', length: 20, width: 10, cornerRadius: 2 }
 const perimeter = 2 * (16 + 6) + 2 * Math.PI * 2
@@ -41,4 +49,25 @@ describe('walkRing', () => {
       expect(end(lap)[0]).toBeCloseTo(end(walked)[0], 9)
       expect(lap.every((s) => segLength(s) > 0)).toBe(true)
     })
+})
+
+describe('MoveBuilder', () => {
+  it('writes a sliver of an arc as a line or not at all: GRBL would cut a full circle', () => {
+    const arc = { kind: 'arc', center: [0, 0], radius: 100, start: 0 } as const
+    for (const sweep of [0, 1e-13, -1e-13, 4e-7, -4e-7]) {
+      const b = new MoveBuilder()
+      b.pass('rough')
+      b.rapid([100, 0, 0], 'approach')
+      b.seg({ seg: { ...arc, sweep }, z0: 0, z1: 0 }, 400, 'cut')
+      b.seg({ seg: { ...arc, sweep }, z0: 0, z1: -0.1 }, 400, 'cut')
+      const kinds = b.build().flatMap((x) => x.moves.map((m) => m.kind))
+      expect(kinds).not.toContain('arc')
+      expect(b.build().at(-1)!.moves.at(-1)).toMatchObject({ kind: 'line' })
+    }
+    const b = new MoveBuilder()
+    b.pass('rough')
+    b.rapid([100, 0, 0], 'approach')
+    b.seg({ seg: { ...arc, sweep: 2 * Math.PI }, z0: 0, z1: 0 }, 400, 'cut')
+    expect(b.build()[0]!.moves.map((m) => m.kind)).toEqual(['rapid', 'arc', 'arc'])
+  })
 })
