@@ -18,20 +18,21 @@ One state of the run decides what the Run screen shows. While the program cuts, 
 
 **One definition:** a pure `runView(status, local)` in a new `run-view.ts` beside `machineView()`, and one table `state → panels` that every panel reads. No panel tests `job.phase` for its visibility any more. `local` is what only the window knows: `setupChange`, `probeJobId`. The first match wins:
 
-| #   | State            | From the status                                                                                                |
-| --- | ---------------- | -------------------------------------------------------------------------------------------------------------- |
-| 1   | **Disconnected** | `connection.state` not connected, or `connection.lost`                                                         |
-| 2   | **Alarm**        | `state` Alarm or Door, or `alarm` set                                                                          |
-| 3   | **Tool change**  | `job.phase` `toolChange` or `headChange`; a probe or jog inside it stays here                                  |
-| 4   | **Paused**       | `job.phase` `held` or `programPause`, or `state` Hold                                                          |
-| 5   | **Stopping**     | `job.phase` `stopping`                                                                                         |
-| 6   | **Homing**       | `state` Home                                                                                                   |
-| 7   | **Active run**   | `job.phase` `streaming`                                                                                        |
-| 8   | **Probing**      | `probeJobId`; a probe started by another window reads as **Busy** (`state` Run or Jog without a job), same row |
-| 9   | **Setup change** | `setupChange` waiting                                                                                          |
-| 10  | **Stopped**      | the last job ended `stopped` or `failed`, or `lastRun.interruption`                                            |
-| 11  | **Finished**     | the last job ended `done`                                                                                      |
-| 12  | **Idle**         | the rest                                                                                                       |
+| #   | State            | From the status                                                               |
+| --- | ---------------- | ----------------------------------------------------------------------------- |
+| 1   | **Disconnected** | `connection.state` not open, or `connection.lost`                             |
+| 2   | **Alarm**        | `state` Alarm or Door, or `alarm` set                                         |
+| 3   | **Tool change**  | `job.phase` `toolChange` or `headChange`; a probe or jog inside it stays here |
+| 4   | **Stopping**     | `job.phase` `stopping`: before Paused, since a stop holds the feed first      |
+| 5   | **Paused**       | `job.phase` `held` or `programPause`, or `state` Hold                         |
+| 6   | **Homing**       | `state` Home                                                                  |
+| 7   | **Active run**   | `job.phase` `streaming`                                                       |
+| 8   | **Probing**      | `probeJobId`                                                                  |
+| 9   | **Busy**         | `state` not Idle without a job: a jog, a probe started by another window      |
+| 10  | **Setup change** | `setupChange` waiting                                                         |
+| 11  | **Finished**     | the last job ended `done`, or `lastRun.completed`                             |
+| 12  | **Stopped**      | the last job ended `stopped` or `failed`, or `lastRun.interruption`           |
+| 13  | **Idle**         | the rest                                                                      |
 
 Quick cuts, calibration cuts and air passes stream too, so they are active runs.
 
@@ -58,7 +59,7 @@ Quick cuts, calibration cuts and air passes stream too, so they are active runs.
 
 **Where a wish would hide something needed for safety:**
 
-- **Reset (immediate)** goes to Connection as wished, but into its header row, outside the part that collapses. The row is the first in the left sidebar and stays at the top when it scrolls. If the sidebar is closed, Reset moves into the toolbar beside Stop.
+- **Reset (immediate)** goes to Connection as wished, but into its header row, outside the part that collapses. The row is the first in the left sidebar, above the part that scrolls. If the sidebar is closed, Reset moves into the toolbar beside Stop.
 - **Stop and Feed hold** stay in the toolbar and never move. Esc stays feed hold.
 - **`ClearanceChip`** hides while neutral. Amber and red stay, in the active run too, and so does the warning that the guard is off.
 - **Alarm, door and lost connection** panels go to the top of the left sidebar, under Connection, never into a collapsed part. Homing opens at once.
@@ -70,7 +71,7 @@ Quick cuts, calibration cuts and air passes stream too, so they are active runs.
 
 - Into the active run: after 0.6 s of streaming. Out of it into Paused: after 1 s, so a short hold moves nothing. Hold and Resume swap at once, in the same place.
 - Alarm, lost connection, tool change, setup change and the end: at once.
-- Probing and homing change no layout for the first 0.6 s.
+- Probing, homing and jogs change no layout: what they need is open already.
 - Panels fold with the motion tokens of [ui.md](../conventions/ui.md); with reduced motion they switch.
 
 ## 3. Layout

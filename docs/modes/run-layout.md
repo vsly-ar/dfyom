@@ -332,6 +332,15 @@ A **Tools** group in the inspector, between the Run group and Overrides ([`RunTo
 - **Agent API:** none; `plan_get`'s tool runs say it.
 - **Tests:** `program-tools.test.ts`, `resume-points.test.ts` (against the exported program, and a resume at every point), `commands.own-tool.test.ts` (a resume on the emulator), `RunTools.test.tsx`, `run-toolchange.e2e.ts`.
 
+## Run states (DF1674)
+
+Status: implemented (RS2 of [proposal-run-screen.md](../plans/proposal-run-screen.md#9-slices); the panels follow it from RS4)
+
+`runView()` in [`run-view.ts`](../../src/renderer/src/modes/run/run-view.ts) names the run's one state from the machine's status; the states and their order are in [the proposal](../plans/proposal-run-screen.md#2-run-states). `RUN_PANELS` beside it says what each panel does in each state. No panel reads the job's phase to decide whether it shows.
+
+- **The layout is never a gate.** What a control may do comes from `runGates()` on the live status. Stop, Feed hold and Reset are not in the table: they show by the status alone.
+- **The layout waits, the state doesn't** (`useLayoutView`): 0.6 s of streaming before the active run's layout, 1 s of a hold or a stop before it goes. Every other change shows in the same render: an alarm, a lost connection, a tool or setup change, the end.
+
 ## Connection row (DF1674)
 
 Status: implemented (RS1 of [proposal-run-screen.md](../plans/proposal-run-screen.md#9-slices), user TG #1476)
