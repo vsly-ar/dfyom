@@ -521,29 +521,69 @@ const WHERE = 'MachineClient'
 /** DF1680: how often limits the controller did not take back are written again. */
 const LIMITS_RETRY_MS = 1000
 
-/** DF1680: actions that move the machine (GRBL's limits must be back before them). */
-const MOVES: ReadonlySet<MachineAction['kind']> = new Set([
-  'home',
-  'jog',
-  'laserMove',
-  'backOff',
-  'probeZ',
-  'probeRoutine',
-  'targetProbe',
-  'surfacePoint',
-  'workAreaCalibrate',
-])
+type ActionKind = MachineAction['kind']
 
-/** Whether `a` may move the machine; what stops it, unlocks, reads or writes settings does not. */
+/**
+ * DF1680: whether an action may move the machine, which waits until GRBL's limits are back. Every
+ * kind is listed, so a new one does not compile until this is decided.
+ */
+const MOVES: {
+  readonly [K in ActionKind]: boolean | ((a: Extract<MachineAction, { kind: K }>) => boolean)
+} = {
+  home: true,
+  jog: true,
+  laserMove: true,
+  backOff: true,
+  probeZ: true,
+  probeRoutine: true,
+  targetProbe: true,
+  surfacePoint: true,
+  workAreaCalibrate: true,
+  probeSetter: (a) => a.step !== 'clear' && a.step !== 'restore',
+  console: (a) => {
+    // a line that cannot be read is the host's to refuse
+    const read = classifyConsoleLine(a.line)
+    if (read.isErr()) return false
+    const line = read.unwrap()
+    return line.kind === 'home' || consoleClasses(line).includes('motion')
+  },
+  // Not blocked: it goes on with a held motion, but none is left with the limits off. A
+  // calibration moves by jogs alone, which GRBL cancels on a hold or an open door instead of
+  // holding them; a connect resets the controller, and every other motion is refused here. After
+  // the door it is the way from Door to Idle, where the limits can be written.
+  cycleStart: false,
+  // Not blocked: it turns the spindle and moves no axis, and off must always work.
+  spindle: false,
+  holdSpindle: false,
+  // what stops or unlocks
+  reset: false,
+  unlock: false,
+  resetUnlock: false,
+  jogCancel: false,
+  feedHold: false,
+  workAreaCalibrateStop: false,
+  // settings, offsets and what DFYOM knows
+  restoreSettings: false,
+  restoreHead: false,
+  writeSettings: false,
+  setWorkZero: false,
+  clearWorkOffset: false,
+  forgetHoming: false,
+  workArea: false,
+  keptZeroLevel: false,
+  floor: false,
+  override: false,
+  overrideTo: false,
+  // the virtual machine's
+  simulateLostConnection: false,
+  simulateInput: false,
+  virtualStock: false,
+  simStock: false,
+}
+
 function moves(a: MachineAction): boolean {
-  if (a.kind === 'probeSetter') return a.step !== 'clear' && a.step !== 'restore'
-  if (a.kind !== 'console') return MOVES.has(a.kind)
-  const line = classifyConsoleLine(a.line)
-  // a line that cannot be read is the host's to refuse
-  return (
-    line.isOk() &&
-    (line.unwrap().kind === 'home' || consoleClasses(line.unwrap()).includes('motion'))
-  )
+  const m = MOVES[a.kind] as boolean | ((a: MachineAction) => boolean)
+  return typeof m === 'function' ? m(a) : m
 }
 
 /** The controller will not take the setting: not only for now (`error:8` not Idle, `error:9` locked). */
@@ -654,6 +694,8 @@ export class MachineClient implements MachineService {
   /** Why nothing moves for a moment: a calibration under way, or a connect not done with them. */
   private limitsBusy: 'calibrating' | 'connecting' | undefined
   private cancelLimits: (() => void) | undefined
+  /** Counts the connections begun and ended: what waited for the limits of an older one is dropped. */
+  private limitsEpoch = 0
   /**
    * DF1229: edits of library machines the connection has not taken yet, by machine
    * (`takeEdits`).
@@ -1947,6 +1989,7 @@ export class MachineClient implements MachineService {
       this.spindles.serial = await this.opts.spindleTool.recall()
     // DF1680: nothing moves until the limits an interrupted calibration left off are looked at
     this.limitsBusy = 'connecting'
+    const epoch = this.limitsEpoch
     this.conn = {
       state: 'open',
       machineKey,
@@ -1974,8 +2017,9 @@ export class MachineClient implements MachineService {
     const headRestored = await this.applyHeadRestore()
     // what the controller has now: the settings check and the library's snapshot go by it
     const settings = this.controllerSettings ?? connected.settings
-    await this.applyPendingRestore(settings)
-    this.limitsBusy = undefined
+    await this.applyPendingRestore(settings, epoch)
+    // else another connection's by now
+    if (epoch === this.limitsEpoch) this.limitsBusy = undefined
     // auto-reconnect kept the lost warning while trying (the user's connect cleared it at once)
     if (auto) this.lost = undefined
     this.log.info({ target: connected.target, version: connected.version }, 'connected')
@@ -2067,11 +2111,15 @@ export class MachineClient implements MachineService {
    * record; this connect to the same controller writes them back. Any other record is offered in the
    * status (`pendingRestore`). Doc: docs/modes/run.md#limits-left-off-df1680
    */
-  private async applyPendingRestore(settings: Readonly<Record<string, number>>): Promise<void> {
+  private async applyPendingRestore(
+    settings: Readonly<Record<string, number>>,
+    epoch: number,
+  ): Promise<void> {
+    if (epoch !== this.limitsEpoch) return
     const machine = this.limitsMachine()
     if (machine === undefined || this.conn?.target !== 'serial') return
     await this.limits.connected(machine, settings)
-    if (this.limits.auto) await this.retryLimits()
+    if (epoch === this.limitsEpoch && this.limits.auto) await this.retryLimits()
   }
 
   private limitsMachine(): LimitsMachine | undefined {
@@ -2089,14 +2137,16 @@ export class MachineClient implements MachineService {
     const pending = this.limits.pending
     if (pending === undefined) return Ok(undefined)
     const { settings, lines } = pending
-    const host = this.host
+    const epoch = this.limitsEpoch
     const r = await this.request({
       type: 'machine',
       requestId: '',
       action: { kind: 'restoreSettings', settings },
     })
-    if (r.isOk() && this.host === host) this.setLimits(settings)
-    // kept by the user or another connection's by now
+    // another connection's by now: the record stays for this controller
+    if (epoch !== this.limitsEpoch) return r
+    if (r.isOk()) this.setLimits(settings)
+    // kept by the user meanwhile
     if (this.limits.pending?.at !== pending.at) return r
     if (r.isErr()) {
       if (this.limits.failed(refusedForGood(r.unwrapErr())))
@@ -2113,7 +2163,9 @@ export class MachineClient implements MachineService {
   private async retryLimits(): Promise<void> {
     this.cancelLimits?.()
     this.cancelLimits = undefined
+    const epoch = this.limitsEpoch
     await this.writeLimits()
+    if (epoch !== this.limitsEpoch) return
     if (this.conn?.state !== 'open' || !this.limits.auto) return this.notify()
     this.cancelLimits = this.reconnectTimers.setTimeout(
       () => void this.retryLimits(),
@@ -2140,7 +2192,8 @@ export class MachineClient implements MachineService {
     this.cancelLimits?.()
     this.cancelLimits = undefined
     this.limits.drop()
-    if (this.limitsBusy === 'connecting') this.limitsBusy = undefined
+    this.limitsEpoch++
+    this.limitsBusy = undefined
   }
 
   /** DF1680: the user keeps the controller as it is (another machine, or limits off on purpose). */
@@ -2149,9 +2202,10 @@ export class MachineClient implements MachineService {
     if (machine === undefined) return this.notConnected()
     this.cancelLimits?.()
     this.cancelLimits = undefined
+    const epoch = this.limitsEpoch
     await this.limits.keep(machine.machineKey)
     // another record may name limits that are off here too
-    await this.applyPendingRestore(this.conn?.settings ?? {})
+    await this.applyPendingRestore(this.conn?.settings ?? {}, epoch)
     this.notify()
     return Ok(undefined)
   }
@@ -2184,6 +2238,7 @@ export class MachineClient implements MachineService {
     const machine = this.limitsMachine()
     if (conn === undefined || machine === undefined) return this.notConnected()
     this.limitsBusy = 'calibrating'
+    const epoch = this.limitsEpoch
     try {
       const recorded = await this.limits.record(
         machine,
@@ -2193,11 +2248,15 @@ export class MachineClient implements MachineService {
       if (recorded.isErr())
         return Err(recorded.unwrapErr().withContext(`${WHERE}.workAreaCalibrate`))
       const record = recorded.unwrap()
-      const host = this.host
+      if (epoch !== this.limitsEpoch) {
+        // the connection it was for is gone: nothing was written
+        if (conn.target === 'serial') await this.limits.forget(record)
+        return Err(connectionLost())
+      }
       const r = await this.request({ type: 'machine', requestId: '', action })
       const restored = r.isOk() || seekErrorFlags(r.unwrapErr()).restored
       const ran = r.isOk() || seekRan(r.unwrapErr()) || !r.unwrapErr().code.startsWith('run.')
-      const open = this.host === host && this.conn?.state === 'open'
+      const open = epoch === this.limitsEpoch
       // the host refused it before the seek: nothing was written
       if (restored || (open && !ran)) {
         if (conn.target === 'serial') await this.limits.forget(record)
@@ -2209,7 +2268,7 @@ export class MachineClient implements MachineService {
       }
       return r
     } finally {
-      this.limitsBusy = undefined
+      if (epoch === this.limitsEpoch) this.limitsBusy = undefined
     }
   }
 
@@ -2323,6 +2382,7 @@ export class MachineClient implements MachineService {
     action: Extract<MachineAction, { kind: 'writeSettings' }>,
   ): AsyncAppResult<SettingsWriteOutcome> {
     const where = `${WHERE}.writeSettings`
+    const epoch = this.limitsEpoch
     const r = await this.request({ type: 'machine', requestId: '', action })
     const outcome = r.andThen((v) => parseWith(SettingsWriteOutcomeSchema, v, where))
     if (outcome.isOk()) {
@@ -2330,7 +2390,7 @@ export class MachineClient implements MachineService {
       if (settings !== undefined && this.conn?.state === 'open')
         this.conn = { ...this.conn, settings: { ...settings } }
       if (settings !== undefined) this.heads.readBack(settings)
-      if (settings !== undefined) await this.limits.readBack(settings)
+      if (settings !== undefined && epoch === this.limitsEpoch) await this.limits.readBack(settings)
     }
     return outcome
   }

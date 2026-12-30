@@ -294,4 +294,53 @@ describe('limits found off at a connect (DF1680)', () => {
     expect(t.client.status().pendingRestore).toBeUndefined()
     expect(t.m.records()).toEqual([])
   })
+
+  it.each(['another controller', 'the virtual machine'])(
+    'the store answers after the connection closed and %s opened: nothing of the first reaches it',
+    async (second) => {
+      const t = rig({ settings: OFF })
+      const answers: ((r: readonly FoundRestore[]) => void)[] = []
+      t.m.store.load = () => new Promise((r) => answers.push(r))
+      const first = t.client.connect(serial, LIB)
+      await t.until('the first load', () => answers.length === 1)
+      const firstPort = t.port()
+      expectOk(await t.pumped(t.client.disconnect()))
+      // the same library machine chosen, another travel behind the port
+      t.emulator.settings = { ...t.emulator.settings, 130: 400 }
+      const real = second === 'another controller'
+      const next = t.client.connect(
+        real
+          ? serial
+          : {
+              kind: 'virtual',
+              settings: { ...SETTINGS, ...OFF },
+              homing: true,
+              timeScale: 1,
+              machineKey: 'k',
+            },
+        LIB,
+      )
+      if (real) await t.until('the second load', () => answers.length === 2)
+      else expectOk(await t.pumped(next))
+      const sent = () => (real ? t.port().written.length : 0)
+      const before = sent()
+      answers[0]!([left])
+      await t.pumped(first)
+      expect(t.client.status().pendingRestore).toBeUndefined()
+      if (real) {
+        // the second connect is not done looking: still nothing moves
+        expectErrCode(await t.act(jog), 'run.busy')
+        expect(t.port()).not.toBe(firstPort)
+        answers[1]!([])
+        expectOk(await t.pumped(next))
+      }
+      for (let i = 0; i < 300; i++) await t.turn(10)
+      expect(t.client.status().pendingRestore).toBeUndefined()
+      expect(t.client.status().settingsRestored).toBeUndefined()
+      if (!real) return
+      expect(t.limits()).toEqual([0, 0])
+      const text = String.fromCharCode(...t.port().written.slice(before))
+      expect(text).not.toMatch(/\$2[01]=/)
+    },
+  )
 })

@@ -47,6 +47,8 @@ const idOf = (r: PendingRestore) => `${r.machineKey} ${r.at}`
 
 export class LimitsKeeper {
   private held: Held | undefined
+  /** Counts the drops: what waited across one is stale. */
+  private connection = 0
   /** Records the user said are not about the connected machine, until the app ends. */
   private readonly dismissed = new Set<string>()
 
@@ -120,7 +122,10 @@ export class LimitsKeeper {
   /** At a connect to a real controller: what is to write back, if anything. */
   async connected(machine: LimitsMachine, settings: Settings): Promise<void> {
     this.drop()
+    const { connection } = this
     const found = (await this.opts.store?.load()) ?? []
+    // the connection closed meanwhile, and another may be open: this one's result is dropped
+    if (connection !== this.connection) return
     for (const record of found) {
       const needed = restoreNeeded(record, settings)
       const ours =
@@ -130,6 +135,7 @@ export class LimitsKeeper {
       const mine = ours && Object.keys(record.frame ?? {}).length > 0
       if (Object.keys(needed).length === 0) {
         if (ours) await this.forget(record)
+        if (connection !== this.connection) return
       } else if (mine) {
         this.held = { record, needed, ours, mine, stored: true }
         return
@@ -187,6 +193,7 @@ export class LimitsKeeper {
   /** The connection is gone; the record stays. */
   drop(): void {
     this.held = undefined
+    this.connection++
   }
 
   private dismissal(record: PendingRestore, machineKey: string): string {
