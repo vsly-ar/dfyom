@@ -18,6 +18,7 @@ import {
   type EdgeBreakEdge,
   type PartGeometryInput,
   type Vec2,
+  type Vec3,
 } from './model'
 import { runKey, wallsBeside } from './edge-walls'
 import type { PartEdge } from './part-edges'
@@ -65,6 +66,8 @@ const BESIDE = 0.03
 export const FOLLOWS = 0.02
 /** The operations' heights are read every 0.5 mm: beside a step they are not sharp. */
 const BLUR = 0.55
+/** Heights this far apart (mm) are a step, not a slope read a little beside its place. */
+const STEP = 0.05
 
 /** A toolpath may bevel this much of an edge that was left out (× the bevel's width). */
 const RUN_OUT = 2
@@ -94,6 +97,32 @@ function heightsOn(r: PartEdge, clear: number, shares = SHARES): { p: Vec2; z: n
       z: a[2] + f * (b[2] - a[2]),
     }
   })
+}
+
+/**
+ * DF1670: whether the operations' heights lie below the run near one of its ends, where no edge of
+ * the part is as low: a step is blurred there, a height that no edge has is not of this edge.
+ */
+function lowersAlone(r: PartEdge, index: EdgeTopIndex, runs: readonly PartEdge[]): boolean {
+  return heightsOn(r, 0, [0, ...SHARES, 1]).some(({ p, z }) => {
+    const low = index.at(p) ?? z
+    if (z - low <= STEP) return false
+    return !runs.some(
+      (o) =>
+        o.direction === r.direction &&
+        o.points.some((q, i) => {
+          const a = o.points[Math.max(0, i - 1)]!
+          return Math.min(a[2], q[2]) <= low + STEP && nearSegment(p, a, q) <= 2 * BLUR
+        }),
+    )
+  })
+}
+
+const nearSegment = (p: Vec2, a: Vec3, b: Vec3): number => {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+  const l2 = dx * dx + dy * dy
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2))
+  return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1])
 }
 
 /**
@@ -147,6 +176,7 @@ export function edgeBreakResult(
   for (const r of chosen.runs) {
     const h = above(r)
     const same = EQUAL + BESIDE * Math.hypot(...shapes.face(r).gradient)
+    if (index !== undefined && lowersAlone(r, index, runs)) wrong = true
     if (h.every((x) => Math.abs(x) <= same)) continue
     // the bevel's lowest point stays above the edge: the tool passes in the air
     if (h.every((x) => x >= depth - EQUAL)) missed += r.length

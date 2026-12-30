@@ -8,7 +8,7 @@ import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
-import { evaluatePart } from '../geometry/evaluate'
+import { evaluatePart, type PartEvaluation } from '../geometry/evaluate'
 import { edgeTopAt, edgeTopRange } from '../geometry/edge-top'
 import { loadManifold } from '../geometry/manifold'
 import type { LoopChamferGeometry } from '../geometry/model'
@@ -44,6 +44,16 @@ function input(s: DesignSetup) {
 
 const chamfer = (s: DesignSetup, id = 'edgeBreak1_edge1') =>
   input(s).operations.find((o) => o.id === id) as LoopChamferGeometry
+
+/** The lowest point of an operation's surfaces. */
+function lowest(e: PartEvaluation, operation: string): number {
+  let z = Infinity
+  e.triangleSurface.forEach((k, t) => {
+    if (!e.surfaces[k]!.startsWith(`${operation}.`)) return
+    for (const i of e.indices.subarray(3 * t, 3 * t + 3)) z = Math.min(z, e.positions[3 * i + 2]!)
+  })
+  return z
+}
 
 describe('edge height (DF668)', () => {
   it('a level edge: a pocket under a top facing is bevelled at the faced height', async () => {
@@ -263,4 +273,45 @@ describe('edge height (DF668)', () => {
     const cut = e.warnings.filter((w) => w.code === 'dfm.surfaceCutAway')
     expect(cut.map((w) => w.operation)).toEqual(['pocket2'])
   })
+
+  it.each([
+    ['sharp', ['13', '20']],
+    ['square', ['15', '20']],
+  ])(
+    'a %s corner of the material on an outline a shallower pocket shares is at the edge (DF1670)',
+    async (_, back) => {
+      const s = await setup()
+      const { shapeId } = (await s.run('design.shape.add', {
+        partId: s.partId,
+        name: 'Notched',
+        items: [
+          {
+            kind: 'path',
+            start: ['0', '0'],
+            closed: true,
+            segments: [['30', '0'], ['30', '20'], ['17', '20'], ['15', '8'], back, ['0', '20']].map(
+              (to) => ({ kind: 'line', to }),
+            ),
+          },
+        ],
+      })) as { shapeId: string }
+      const shape = { kind: 'named', shapeId, center: ['50', '30'] }
+      await s.run('design.pocket.add', { partId: s.partId, shape, depth: '3' })
+      await s.run('design.pocket.add', { partId: s.partId, shape, depth: '3.3' })
+      await s.run('design.edgeBreak.add', {
+        partId: s.partId,
+        width: '0.5',
+        targets: [{ edgeOf: 'pocket2' }],
+      })
+      const g = chamfer(s)
+      expect(g.onZ).toBeCloseTo(0, 9)
+      // read beside the corner, the height was the shallower pocket's floor
+      expect(g.edge.top).toBeUndefined()
+      const e = expectOk(
+        kernel.withSolids((solids) => evaluatePart(input(s), solids, undefined, region2d)),
+      )
+      expect(e.breaks[0]!.bevel).toBe('loops')
+      expect(lowest(e, 'edgeBreak1_edge1')).toBeCloseTo(-0.5, 1)
+    },
+  )
 })
