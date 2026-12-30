@@ -88,6 +88,7 @@ import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, passVariant, planOpLabel } from './labels'
 import { chamferSteps } from './chamfer-steps'
 import { chamferReachFindings } from './chamfer-reach'
+import { tipOnFloorFindings } from './tip-on-floor'
 import {
   bevelOvercutFindings,
   isLeftOut,
@@ -3967,6 +3968,7 @@ export const warningList = defineQuery({
         if (program !== undefined)
           findings.push(
             ...currentOvercutFindings(stored, plan, inputs!, s, program, ctx.services),
+            ...tipOnFloorFindings(stored, plan, s, program, ctx.services),
             // UXP2: the depth and the feeds against the machine, before the export
             ...programFindings(plan, s, program, findings),
           )

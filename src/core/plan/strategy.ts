@@ -26,6 +26,7 @@ import {
   recessDrop,
   recessShift,
   TIP_FLOOR_GAP,
+  tipFloorGap,
   tipOffsetOf,
   tipWithin,
   type ChamferRecess,
@@ -1336,6 +1337,39 @@ function contourOffFloor(
     roundChamferFit(op, c, tool, 'contour') === undefined
   )
 }
+
+/**
+ * DF1683: what would keep the point of a chamfer's V-bit off a finished floor it comes within `gap`
+ * mm of, `near` being too near and `below` how far the point runs below the bevel.
+ * Doc: docs/modes/edge-chamfers.md#the-warning-point-on-a-finished-floor
+ */
+export function tipAdvice(
+  s: Extract<ResolvedStrategy, { kind: 'chamfer' }>,
+  c: StrategyRoom & Pick<StrategyContext, 'ops'>,
+  tool: Tool,
+  { gap, below }: { readonly gap: number; readonly below: number },
+  near: number,
+): 'contour' | 'tipOffset' | 'wall' | 'depth' {
+  const chamfers = c.ops.flatMap((o) => (o.kind === 'chamfer' ? [o] : []))
+  if (s.entry === 'plunge') {
+    const helps = chamfers.every((op) => {
+      const cut = chamferCuts(op, c.allOps, c.stock, tool, c.planes, c.recesses)
+      if (cut === undefined || roundChamferFit(op, c, tool, 'contour') !== undefined) return false
+      const under = gap + cut.plungeDepth - cut.contourDepth
+      return tipFloorGap(under) >= near
+    })
+    return helps && chamfers.length > 0 ? 'contour' : 'depth'
+  }
+  const used = s.tipOffsetUsed ?? 0
+  // what a wall asks for, whatever is entered
+  const least = Math.max(0, ...chamfers.map((op) => chamferTipOffset(op, c, tool, 1e-6).offset))
+  if (used > least + EPS && gap + used - least >= near) return 'tipOffset'
+  // a bevel up to a wall is deeper than that (a mesh is off by up to 0.01 mm)
+  return least > 1e-6 + EPS || below > used + 0.02 ? 'wall' : 'depth'
+}
+
+/** What the fit of a chamfer's tool reads of its context. */
+type StrategyRoom = Pick<StrategyContext, 'allOps' | 'stock' | 'planes' | 'recesses' | 'tipRooms'>
 
 /** A contoured chamfer's bevel depth below its face (mm): width / tan(α/2) of the bevel or mouth. */
 function bevelDepth(op: Operation | undefined, c: StrategyContext): number {

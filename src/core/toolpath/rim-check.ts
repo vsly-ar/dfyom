@@ -62,7 +62,7 @@ interface CutTool {
 }
 
 /** The straight pieces of a fed move from `at`: an arc's chords. */
-function chords(at: Vec3, m: Move): (readonly [Vec3, Vec3])[] {
+export function chords(at: Vec3, m: Move): (readonly [Vec3, Vec3])[] {
   if (m.kind === 'line') return [[at, m.to]]
   if (m.kind !== 'arc') return []
   const [cx, cy] = m.center

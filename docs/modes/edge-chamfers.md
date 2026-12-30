@@ -551,6 +551,31 @@ Status: **built** (2026-12-30, hardening [DF1683](../plans/archive/log-2026-12.m
 
 Tests: `geometry/tip-offset.test.ts`, `plan/tip-offset.test.ts` (plunges), `plan/passes/slope.beside.test.ts`.
 
+#### The warning: point on a finished floor
+
+`plan.tipOnFloor`, a warning that stops nothing (2026-12-30), for what the rule above leaves: the point of a V-bit, ball or tapered ball that comes nearer than 0.05 mm (`TIP_NEAR`) to a finished floor that is not the cut's own. It asks no operation type: every move of the setup's current program, rapids and links too, is laid over the level floors of the evaluated part under the point.
+
+- **A finished floor** is a level face of the finished part, looking up in this setup, that an operation before this one cuts. Not counted: the raw stock, a floor that is cut later, tabs, skins and what lies in the waste.
+- **The cut's own** is no finding:
+  - a floor the operation cuts itself;
+  - a floor the drawn cut meets within the tool's radius: a bevel that ends on it (DF183), a slope finish that runs out on it, a groove or bevel cut into it. A Line or engraving counts as meeting only the face it is cut **into**: where it crosses a pocket exactly as deep, its point draws in the pocket's floor and that is said;
+  - a decorative pass; one Line over the groove of another.
+- **Deeper than 0.05 mm** into a floor is an [overcut](../architecture/stock-model.md#overcut-check), said there.
+- **One finding per operation:** the nearest place (X Y Z of the setup), the gap, and by `rule` what helps:
+
+| Rule        | When                                                                                        | What to change                                                 |
+| ----------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `contour`   | A plunged countersink that the V-bit can also contour, with its point 0.05 mm clear or more | Entry Contour                                                  |
+| `tipOffset` | A contoured bevel whose point would be 0.05 mm clear without its tip offset                 | A smaller tip offset                                           |
+| `wall`      | The point is that deep to keep the cone off a wall (DF429, DF1344)                          | A smaller V-bit, or a deeper floor                             |
+| `slope`     | A slope finish                                                                              | A bull nose end mill, or a floor further below the slope's end |
+| `depth`     | Everything else                                                                             | The depth of the cut or of the floor                           |
+
+- **Not seen:** a part that is not evaluated (yet), and sloped floors.
+- **Cost.** `tipOverFloor` (`toolpath/tip-over-floor.ts`) reads its arguments only: the level floors, one toolpath, the operation's ids. The floors are kept per evaluated part and setup frame, the answer per toolpath. A move whose heights pass no floor is dropped at once. A frame with 34,000 triangles, two setups and six such toolpaths: 0.11 s once, 0.02 s when asked again.
+
+Code: `plan/tip-on-floor.ts`. Tests: `toolpath/tip-over-floor.test.ts`, `plan/tip-on-floor.test.ts`.
+
 ### The point off the metal (DF950)
 
 Status: **built** (2026-12-19, hardening [DF950](../plans/archive/log-2026-12.md#df950)). A review of a real plan found that a bevel wider than the V-bit's cutting edge still ran its point on metal: of the levels of a 3.62 mm M6 countersink (1/4" 90° V-bit, c = 3.175 mm) only the last, the one the tip offset moves, had its point in air. On the others the point stood up to 1.2 mm deep in uncut metal.
