@@ -153,7 +153,7 @@ export function runWorkerLoop(endpoint: Endpoint, opts: WorkerLoopOptions): { lo
   async function run(m: Extract<HostMessage, { type: 'run' }>): Promise<void> {
     const started = now()
     const task = tasks.get(m.task)
-    const taskLog = log.child({ task: m.task, run: m.id })
+    const taskLog = log.child({ task: m.task, run: m.id, ...m.about })
     let lastProgress = Number.NEGATIVE_INFINITY
     const progress = (p: StepProgress) => {
       const t = now()

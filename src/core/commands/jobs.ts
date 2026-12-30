@@ -55,6 +55,19 @@ export interface WorkerControl {
    * after it. Doc: docs/architecture/workers.md#background-tasks
    */
   readonly background?: true
+  /** What the task is about, on every log line it writes. Doc: docs/architecture/workers.md#logging-from-workers */
+  readonly about?: TaskAbout
+}
+
+/** DF1684: the plan operation a task works on, as its log lines name it. */
+export interface TaskAbout {
+  /** The plan operation's id. */
+  readonly operation: string
+  /** The design operations it machines, by id. */
+  readonly cuts: string
+  readonly setup: string
+  /** A comparison made in the background: the plan's own toolpath is another one. */
+  readonly trial: boolean
 }
 
 /** Inside the worker (or inline in the fake). */
@@ -211,7 +224,7 @@ export function createInProcessWorkers(opts: InProcessOptions = {}): WorkerPort 
       }
       const control: TaskControl = {
         steps: signalSteps(ctl.signal, ctl.progress),
-        log: (opts.log ?? noopLogger).child({ task: task.name }),
+        log: (opts.log ?? noopLogger).child({ task: task.name, ...ctl.about }),
         solids,
         region2d,
         files: opts.files ?? noFiles,

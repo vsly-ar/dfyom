@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import type { ActionEvent } from '../commands/action-log'
-import { createInProcessWorkers, type WorkerPort } from '../commands/jobs'
+import { createInProcessWorkers, type TaskAbout, type WorkerPort } from '../commands/jobs'
 import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { PlanWarning } from '../plan/checks'
@@ -21,11 +21,15 @@ function gate() {
   const inner = createInProcessWorkers({ region2d: () => Ok(port) })
   const state = { held: (_name: string, _background: boolean) => false as boolean }
   const waiting: (() => void)[] = []
-  const runs: { name: string; background: boolean }[] = []
+  const runs: { name: string; background: boolean; about?: TaskAbout }[] = []
   const workers: WorkerPort = {
     async run(task, input, ctl) {
       const background = ctl.background === true
-      runs.push({ name: task.name, background })
+      runs.push({
+        name: task.name,
+        background,
+        ...(ctl.about === undefined ? {} : { about: ctl.about }),
+      })
       if (state.held(task.name, background))
         await new Promise<void>((r) => {
           waiting.push(r)
@@ -170,6 +174,21 @@ describe('toolpaths before the trials (DF1352)', () => {
     expect(x.info(jobId)).not.toHaveProperty('ready')
     expect(x.states(jobId)).toEqual(['started', 'ready', 'finished'])
     expect(x.note()).toBe(true)
+    // DF1684: the log names each generation's operation and setup, and the trials as such
+    const made = x.runs.filter((r) => r.name === 'toolpath.generate')
+    const own = made.filter((r) => !r.background).map((r) => r.about)
+    const { setups } = x.s.plan(x.planId)
+    expect(own).toEqual(
+      setups[0]!.operations.map((o) => ({
+        operation: o.id,
+        cuts: o.designOperationIds.join(', '),
+        setup: setups[0]!.id,
+        trial: false,
+      })),
+    )
+    const trials = made.filter((r) => r.background)
+    expect(trials.length).toBeGreaterThan(0)
+    for (const t of trials) expect(t.about).toMatchObject({ setup: setups[0]!.id, trial: true })
   }, 120_000)
 
   it('exports while the trials run, without generating anything again', async () => {

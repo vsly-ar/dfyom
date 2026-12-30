@@ -167,6 +167,16 @@ export function contactReach(p: ToolProfile, g: number): number {
   return 0
 }
 
+/** The nearest place uphill of its axis where such a tool touches the plane (mm): a cone's, its tip. */
+export function contactStart(p: ToolProfile, g: number): number {
+  const rest = restOffset(p, g)
+  for (let i = 0; i < SAMPLES; i++) {
+    const r = (p.radius * i) / SAMPLES
+    if (rest - (r * g - p.surface(r)) <= TOUCH) return r
+  }
+  return p.radius
+}
+
 /** The tool's lowest point above the plane at signed horizontal distance `t` uphill (across). */
 function gapAcross(p: ToolProfile, g: number, off: number, t: number): number {
   const r = Math.abs(t)

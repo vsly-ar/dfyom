@@ -25,18 +25,19 @@ interface OpView {
   feeds: Record<string, { value: number } | null>
 }
 
-/** A part 3 mm thick with `cut` (a pocket or a profile) and a 1 × 45° chamfer on its edge. */
+/** A part (3 mm thick) with `cut` (a pocket or a profile) and a 1 × 45° chamfer on its edge. */
 async function chamferPlan(
   cut: (s: Awaited<ReturnType<typeof planSetup>>) => Promise<unknown>,
   chamferArgs: object = {},
   toolExtra: object = {},
+  thickness = '3',
 ) {
   const svc = {
     region2d,
     toolpaths: createToolpathCache(),
     workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
   }
-  const s = await planSetup({ part: false, services: svc, stock: testStock('3') })
+  const s = await planSetup({ part: false, services: svc, stock: testStock(thickness) })
   await s.run('library.tool.add', {
     values: libraryInput({
       name: 'V-bit 6',
@@ -203,5 +204,58 @@ describe('chamfer tip offset in a plan (DF886)', () => {
     const high = await chamferPlan(outline('2.5'))
     expect(high.view().strategy).toMatchObject({ tipOffsetUsed: 0, tipOffsetLimit: 'air' })
     expect(await high.lowest()).toBeCloseTo(-1, 6)
+  })
+})
+
+describe('a countersink’s point over a finished floor (DF1683)', () => {
+  // Ø7 on a Ø5 edge with a 90° V-bit: plunged, its point goes 3.5 deep; contoured, 1.5
+  const V12 = { diameter: len('12'), fluteLength: len('12') }
+  const round = (depth: string) => async (s: Awaited<ReturnType<typeof planSetup>>) => {
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'circle', center: ['50', '30'], diameter: '5' },
+      depth,
+    })
+    return 'pocket1'
+  }
+  const hole =
+    (depth: string, bottom: string) => async (s: Awaited<ReturnType<typeof planSetup>>) =>
+      (
+        (await s.run('design.drilling.add', {
+          partId: s.partId,
+          center: ['50', '30'],
+          diameter: '5',
+          bottom,
+          depth,
+        })) as { operationId: string }
+      ).operationId
+
+  it.each([
+    ['a pocket’s floor', round('3.5'), 'contour', -1.5],
+    ['0.1 mm above it', round('3.6'), 'contour', -1.5],
+    ['0.2 mm above it', round('3.7'), 'plunge', -3.5],
+    ['a flat hole’s bottom', hole('3.5', 'flat'), 'contour', -1.5],
+  ] as const)('%s', async (_name, cut, entry, z) => {
+    const t = await chamferPlan(cut, {}, V12, '8')
+    expect(t.errors()).toEqual([])
+    expect(t.view().strategy['entry']).toBe(entry)
+    expect(await t.lowest()).toBeCloseTo(z, 6)
+  })
+
+  it('a drill point leaves room below the plunge', async () => {
+    const t = await chamferPlan(hole('3.5', 'drillPoint'), {}, V12, '8')
+    expect(t.view().strategy).toMatchObject({ entry: 'plunge' })
+    expect(t.view().strategy['cutDepth']).toBeCloseTo(3.5, 9)
+  })
+
+  it('a plunge the user chose stays one', async () => {
+    const t = await chamferPlan(round('3.5'), {}, V12, '8')
+    await t.s.run('plan.operation.update', {
+      planId: t.planId,
+      planOperationId: t.chamfer,
+      passes: [{ params: { entry: 'plunge' } }],
+    })
+    expect(t.errors()).toEqual([])
+    expect(await t.lowest()).toBeCloseTo(-3.5, 6)
   })
 })

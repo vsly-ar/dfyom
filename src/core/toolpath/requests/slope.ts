@@ -9,6 +9,7 @@
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
 import { chainBounds, line, regionArea, regionLoops, type Region } from '../../geometry/2d/model'
 import type { Region2dPort } from '../../geometry/2d/port'
+import { tipFloorGap } from '../../geometry/chamfer-recess'
 import type { OperationGeometry, Vec2 } from '../../geometry/model'
 import { faceRectangle, ON_EDGE, openRegion, opensStock } from '../../geometry/open-sides'
 import { pocketRegion, shapeOutline } from '../../geometry/outline'
@@ -35,6 +36,7 @@ import {
 import type { DecorOperation, SlopeLayer } from '../decorative'
 import { APPROACH_MARGIN, cuttingHeight, TRAVEL_MARGIN } from '../material-check'
 import {
+  contactStart,
   layerDepth,
   marginBox,
   restOffset,
@@ -938,9 +940,13 @@ export function slopeRequest(
   const { g, up } = slopeUphill(op.slope)
   const deepest = op.slope.z0 + g * regionRange(region, up)[0]
   // DF1110: a pocket's side that opens into an earlier cut is no wall: the tool may stand there,
-  // its tip no lower than that cut's floor
+  // its tip no lower than that cut's floor; DF1683: a pointed one a gap above it, where the slope's
+  // low end does not need it lower
   const truth = ctx.input.slopeTruth
-  const rest = restOffset(toolProfile(tool), g)
+  const profile = toolProfile(tool)
+  const rest = restOffset(profile, g)
+  const need = deepest + rest - contactStart(profile, g) * g
+  const gapOver = (z: number) => (tool.type === 'bullNoseEndMill' ? 0 : tipFloorGap(need - z))
   const beside =
     truth === undefined || op.kind !== 'pocket'
       ? Ok(undefined)
@@ -952,7 +958,7 @@ export function slopeRequest(
           tool.diameter / 2,
           ctx.stock,
           up,
-          (z) => below(op.slope, z - rest),
+          (z) => below(op.slope, z + gapOver(z) - rest),
           onZ - op.depth,
         )
   if (beside.isErr()) return Err(beside.unwrapErr())

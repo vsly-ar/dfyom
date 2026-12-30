@@ -3089,6 +3089,23 @@ export function findingText(
       if (typeof depth !== 'number') return sentence(message)
       return `The V-bit cuts up to ${lengthText(depth, units)} deep into the offcut beside this edge. Use a smaller V-bit or tip offset.`
     }
+    // DF1683: the point of a V-bit or ball on a floor an earlier cut finished
+    case 'plan.tipOnFloor': {
+      const n = (k: string) => Number(p[k])
+      if (typeof p['gap'] !== 'number') return sentence(message)
+      const how = p['gap'] < 0.005 ? 'runs on' : `comes within ${lengthText(p['gap'], units)} of`
+      const next =
+        w.rule === 'contour'
+          ? 'Set Entry to Contour.'
+          : w.rule === 'tipOffset'
+            ? 'Use a smaller tip offset.'
+            : w.rule === 'wall'
+              ? 'Use a smaller V-bit or make the floor deeper.'
+              : w.rule === 'slope'
+                ? 'Use a bull nose end mill or make the floor deeper.'
+                : 'Make this cut shallower or the floor deeper.'
+      return `The tool’s point ${how} a finished floor and may leave a line in it, at X ${lengthText(n('x'), units)}, Y ${lengthText(n('y'), units)}, Z ${lengthText(n('z'), units)}. ${next}`
+    }
     case 'plan.skinGone': {
       const [left, skin] = [p['left'], p['thickness']]
       if (typeof left !== 'number' || typeof skin !== 'number') return sentence(message)
@@ -3702,6 +3719,7 @@ export const FINDING_TITLES: Readonly<
   'plan.chamferPartly': { default: 'Edge partly sharp' },
   'plan.chamferNone': { default: 'No edge in reach' },
   'plan.chamferOffcut': { default: 'Cuts into the offcut' },
+  'plan.tipOnFloor': { default: 'Point marks a finished floor' },
   'plan.skinGone': { default: 'Onion skin cut away' },
   'plan.skinThick': { default: 'Onion skin much thicker than set' },
   'plan.tabsGone': { default: 'Tabs cut away' },

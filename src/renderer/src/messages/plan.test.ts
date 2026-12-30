@@ -600,6 +600,27 @@ describe('plan status texts', () => {
   })
 })
 
+// DF1683: docs/modes/edge-chamfers.md#the-warning-point-on-a-finished-floor
+describe('a point on a finished floor', () => {
+  it('says how near, where and what to change', () => {
+    const w = (rule: string, gap: number) =>
+      findingText(
+        finding({
+          code: 'plan.tipOnFloor',
+          rule,
+          params: { setupId: 's', gap, x: 50, y: 28.82, z: -5.5 },
+        }),
+        'mm',
+      )
+    expect(w('contour', 0)).toBe(
+      'The tool’s point runs on a finished floor and may leave a line in it, at X 50.00 mm, Y 28.82 mm, Z -5.50 mm. Set Entry to Contour.',
+    )
+    expect(w('wall', 0.03)).toBe(
+      'The tool’s point comes within 0.03 mm of a finished floor and may leave a line in it, at X 50.00 mm, Y 28.82 mm, Z -5.50 mm. Use a smaller V-bit or make the floor deeper.',
+    )
+  })
+})
+
 // Hardening DF228 RL10 (findings): docs/modes/run-layout.md#implementation-rl10-findings
 describe('plan finding titles', () => {
   it('gives every core code a title, and every listed rule its own', () => {
