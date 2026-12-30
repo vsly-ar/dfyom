@@ -198,6 +198,8 @@ test('run: Spindle off in a feed hold, Resume turns it on again (DF243) @run', a
   expect((await status()).holdSpindle).toBe('stopped')
   expect((await status()).state).toBe('Hold:0')
   // in "More tabs" here: the strip keeps the run's line count whole (DF717)
+  // the tabs that are away in a run come back after a second of holding (DF1674)
+  await expect.poll(() => dock.getByRole('tab').count()).toBeGreaterThan(2)
   await selectDockTab(page, 'Spindle')
   await expect(dock.getByRole('status', { name: 'Spindle: Off · held' })).toBeVisible()
 
