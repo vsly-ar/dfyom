@@ -11,7 +11,7 @@ describe('jogShortcuts (the shortcut list, DF88)', () => {
     ])
     expect(jogShortcuts('game').slice(-2)).toEqual([
       ['Esc', 'Stop jogging'],
-      ['G', 'Go to coordinates…'],
+      ['G  Ctrl+G', 'Go to coordinates…'],
     ])
     expect(jogShortcuts('off')[0]?.[1]).toBe('Jog keys are off (Settings → Jog keys)')
   })

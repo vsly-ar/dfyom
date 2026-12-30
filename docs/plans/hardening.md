@@ -429,6 +429,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1676](backlog/run.md#df1676) · S3 · Run · alpha 6, design first · Quick slots: switch between machine and work coordinates
 
+- [DF1679](backlog/run.md#df1679) · S3 · Run · alpha 6 · Right after a hard limit the status still says homed
+
+- [DF1680](backlog/run.md#df1680) · S1 · Run · alpha 6 · A calibration that loses its reports leaves the limits off
+
+- [DF1681](backlog/run.md#df1681) · S2 · Run · alpha 6 · The calibration may go 20 mm past a switch by rapid
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser

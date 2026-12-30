@@ -197,6 +197,18 @@ A wrong Z0 cuts too deep: the design names every event that clears it, a new Z z
 
 User, 2026-12-29 (TG #1476): a toggle in the Quick slots header between machine and work coordinates.
 
+### DF1679
+
+Until the reset the status keeps `homed` and the confirmed alignment step, though the position is no longer sure. Found with DF1669, by reading. Also check: "Align in the Run panel" may open another setup's panel while a setup change waits.
+
+### DF1680
+
+The work area calibration switches soft and hard limits off (`$20`, `$21`) and restores them at its end. When reports are missing for over 2 s it ends with both still 0 until the next connect, so jogs and runs meanwhile have no protection. Found with DF1658. Goal: restored as soon as the controller answers, and no motion before that.
+
+### DF1681
+
+The rapid part of the seek trusts the travel the controller states (`$130` to `$132`): a switch much nearer than that can be passed by up to 20 mm (DF267's design, measured with DF1658 on the emulator). Real machines have a few mm. Decide: a slower approach, or a first seek at a speed whose stopping distance is a few mm.
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note
