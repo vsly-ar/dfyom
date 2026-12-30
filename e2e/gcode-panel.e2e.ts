@@ -221,6 +221,25 @@ function stripBoxes(dock: Locator): Promise<{
   })
 }
 
+/**
+ * The page at a new width, its dock the one of that size class: `setViewportSize` answers before
+ * the page has the size, and until then the dock still shows the class before. The class is a media
+ * query's, rendered at once in the frame that has the width; the next frame shows it.
+ */
+async function resizeTo(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: 800 })
+  await page.evaluate(async (w) => {
+    const g = globalThis as unknown as {
+      innerWidth: number
+      requestAnimationFrame(f: () => void): number
+    }
+    const frame = () => new Promise<void>((r) => g.requestAnimationFrame(() => r()))
+    while (g.innerWidth !== w) await frame()
+    await frame()
+    await frame()
+  }, width)
+}
+
 /** The first width of each window size class in the walk below (extra wide, wide, narrow). */
 const SIZE_CLASS_STARTS = [1920, 1600, 1240]
 
@@ -395,7 +414,7 @@ test('run: the gCode panel follows the executing line and stops following on a s
   // the gCode tab alone in its pane, with the line in its header (DF1674), or the strip's summary
   const size = page.viewportSize() ?? { width: 1280, height: 800 }
   for (const width of [1920, 1600, 1440, 1360, 1320, 1280, 1240, 1080, 1024, 900, 800]) {
-    await page.setViewportSize({ width, height: 800 })
+    await resizeTo(page, width)
     if (SIZE_CLASS_STARTS.includes(width)) {
       await expect(dock.getByText(/^Line [\d,]+ \/ [\d,]+/).filter({ visible: true })).toHaveCount(
         1,

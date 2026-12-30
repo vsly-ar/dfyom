@@ -135,7 +135,10 @@ async function toolWait(t: T, r: Run): Promise<void> {
 describe('what keeps it', () => {
   it('a jog, the spindle, overrides, a hold, a clean Stop and the end of a run of its plan', async () => {
     const t = await confirmed()
+    const up = t.status().mpos[2] + 1
     expectOk(await t.client.machine({ kind: 'jog', by: [0, 0, 1], feed: 1000 }))
+    // at its end: answered before a report shows it, the state still reads Idle from before it
+    expect(await waitFor(() => t.status().mpos[2] > up - 0.01)).toBe(true)
     await idle(t)
     expectOk(await t.client.machine({ kind: 'overrideTo', which: 'feed', percent: 90 }))
     expect(stands(t)).toBe(true)
