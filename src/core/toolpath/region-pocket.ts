@@ -2236,7 +2236,12 @@ export function openedPiece(
   if (opened.isErr()) return Err(opened.unwrapErr())
   const main = opened.unwrap()
   if (main.pieces.length === 0) return Ok(undefined)
-  const restR = port.difference(n.region, main)
+  // along the edge both share they differ by the library's rounding: a film there joined to a real
+  // corner is a ribbon round the pocket no ring offset can take (0.04 µm wide, 100 mm long)
+  const restR = port
+    .offset(main, -OPENING_FILM)
+    .orElse((e) => (isRegion2dTrap(e) ? Err(e) : Ok(main)))
+    .andThen((covered) => port.difference(n.region, covered))
   if (restR.isErr()) return Err(restR.unwrapErr())
   const rest = restR.unwrap().pieces.filter((p) => areaOf(p) > OPENING_DEBRIS)
   if (rest.length === 0) return Ok(undefined)
@@ -2253,6 +2258,8 @@ export function openedPiece(
 
 /** DF1071: a rest piece of an opening smaller than this (mm²) is the 2D library's debris. */
 const OPENING_DEBRIS = 1e-6
+/** What an opening leaves nearer to it than this (mm) is no rest: far below any tolerance. */
+const OPENING_FILM = 1e-3
 const areaOf = (p: RegionPiece): number => regionArea({ pieces: [p] })
 
 /**

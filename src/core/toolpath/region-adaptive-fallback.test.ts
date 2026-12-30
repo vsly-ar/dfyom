@@ -7,7 +7,8 @@
 // Spec: docs/plans/proposal-adaptive-clearing.md#per-piece-fallback-df1070-df1071
 import { describe, expect, it } from 'vitest'
 import type { Vec2 } from '../geometry/model'
-import type { Region } from '../geometry/2d/model'
+import type { Loop, Region } from '../geometry/2d/model'
+import type { Region2dPort } from '../geometry/2d/port'
 import { relieveShape } from '../geometry/relief'
 import { Ok } from '../../shared/result'
 import { circle, rect } from '../geometry/2d/testing/fixtures'
@@ -260,6 +261,37 @@ describe('DF1071: corner reliefs', () => {
     expect(openedPiece(port, ringTree(port, round, R, 1).unwrap()[0]!, 0.1 * D).unwrap()).toBe(
       undefined,
     )
+  })
+
+  it('an opening off by the library’s rounding leaves no film along the edges in the rest', () => {
+    const centre = port.offset(dogbone(0, 0, 40, 30, R + 0.01), R).unwrap()
+    const [root] = ringTree(port, centre, R, 1).unwrap()
+    // the opening comes back 0.04 µm off, as it did in a real pocket: the film between the two
+    // tied the corners into ribbons 100 mm long whose ring offsets failed ("an open loop")
+    const off = (p: Vec2): Vec2 => [p[0] + 4e-5, p[1] + 4e-5]
+    const moved = (l: Loop): Loop => ({
+      elements: l.elements.map((e) =>
+        e.kind === 'arc'
+          ? { ...e, a: off(e.a), b: off(e.b), centre: off(e.centre) }
+          : { ...e, a: off(e.a), b: off(e.b) },
+      ),
+    })
+    const rough: Region2dPort = {
+      ...port,
+      intersect: (a, b) =>
+        port.intersect(a, b).map((r) => ({
+          pieces: r.pieces.map((x) => ({ outer: moved(x.outer), holes: x.holes.map(moved) })),
+        })),
+    }
+    const o = openedPiece(rough, root!, MIN_CUTTING_RADIUS * D).unwrap()!
+    expect(o.rest.length).toBeGreaterThanOrEqual(4)
+    for (const p of o.rest) {
+      const us = p.outer.elements.map((e) => e.a[0])
+      const vs = p.outer.elements.map((e) => e.a[1])
+      expect(Math.max(...us) - Math.min(...us)).toBeLessThan(D)
+      expect(Math.max(...vs) - Math.min(...vs)).toBeLessThan(D)
+      expect(port.offset({ pieces: [p] }, 1.116).isOk()).toBe(true)
+    }
   })
 
   it('a 40 × 30 dogbone pocket stays adaptive; the lobes are cut at the offset rating', () => {
