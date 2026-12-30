@@ -399,13 +399,13 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1645](backlog/run.md#df1645) · S4 · Run · later · Small things in the tool-change window
 
+- [DF1651](backlog/run.md#df1651) · S3 · Run · alpha 6 · Go to: pick X and Y in the view, snapping as the Coordinates tool does
+
 - [DF1653](backlog/run.md#df1653) · S4 · Run · alpha 6 · A stopped run counts a little more as finished after a restart
 
 - [DF1654](backlog/run.md#df1654) · S4 · Run · alpha 6 · After a crash the resume may say "reordered" for nothing
 
 - [DF1659](backlog/run.md#df1659) · S3 · Run · alpha 6 · After a power loss the marks that run made in Design are not listed
-
-- [DF1651](backlog/run.md#df1651) · S3 · Run · alpha 6 · Go to: pick X and Y in the view, snapping as the Coordinates tool does
 
 - [DF1662](backlog/run.md#df1662) · S2 · Run · alpha 6 · A character lost on the serial line could change a number in a jog
 

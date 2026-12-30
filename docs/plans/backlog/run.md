@@ -126,6 +126,12 @@ Compare now checks both since DF1608. Seen 2026-12-28.
 
 The tool-change window covers the place of contact in the view (left open from DF1634).
 
+### DF1651
+
+User wish, 2026-12-28 (TG #1453): a button in the [Go to](../../modes/run-goto.md) dialog that picks the target in the 3D view the way the Coordinates tool does, with its snapping to points of interest. X and Y only: Z stays as typed.
+
+Recommendation: reuse the snapping of the Coordinates tool in Run (`useRunCoordinates.ts`). The dialog steps aside while picking; a click fills in X and Y and brings it back, Escape brings it back unchanged. Picking only fills the fields: the machine moves on the dialog's own button and with its checks, never on the click in the view. Write it into run-goto.md first; check which zero the fields count from.
+
 ### DF1653
 
 `endedRecord` in `src/core/run/launch.ts` takes `finished` of a stopped run from its operation record (the executing estimate), not from the planner bound that [cut-state.md](../../modes/cut-state.md#implementation-c2) prescribes, so the offer may list one operation more after a restart. By reading, it cannot list uncut material: the estimate is a lower bound, at most a line off on the emulator, and an operation ends with its retract. The estimate is not measured on the real machine.
@@ -137,12 +143,6 @@ The tool-change window covers the place of contact in the view (left open from D
 ### DF1659
 
 After "The machine lost power" the marks that run already made in Design stay: automatic ones of a run to its end, or accepted offers ([run-recovery.md](../../modes/run-recovery.md#what-a-run-cut-before-the-power-went-df1652)). The operator must find them alone. Recommended: the dialog lists that run's marks, with "Unmark".
-
-### DF1651
-
-User wish, 2026-12-28 (TG #1453): a button in the [Go to](../../modes/run-goto.md) dialog that picks the target in the 3D view the way the Coordinates tool does, with its snapping to points of interest. X and Y only: Z stays as typed.
-
-Recommendation: reuse the snapping of the Coordinates tool in Run (`useRunCoordinates.ts`). The dialog steps aside while picking; a click fills in X and Y and brings it back, Escape brings it back unchanged. Picking only fills the fields: the machine moves on the dialog's own button and with its checks, never on the click in the view. Write it into run-goto.md first; check which zero the fields count from.
 
 ### DF1662
 
