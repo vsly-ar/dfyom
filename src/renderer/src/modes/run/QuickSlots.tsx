@@ -9,28 +9,43 @@
 // `aria-disabled` (its menu still clears it) and says why. DF218: hovering or focusing a filled
 // position slot previews its target in the 3D view (`hoverTarget`); `useZeroHover` does the same
 // for the DRO's "→0".
-// Doc: docs/modes/run-goto.md#quick-slots-df217, #hover-preview-df218
+// DF1676: the title row's switch shows the position slots in machine or work coordinates; what is
+// stored and where a click goes stay the same, and a work zero slot is an offset in machine
+// coordinates either way.
+// Doc: docs/modes/run-goto.md#quick-slots-df217, #hover-preview-df218,
+// #machine-or-work-coordinates-df1676
 import { useCallback, useEffect, useId, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
 import { useReplica, useSettings } from '../../shell/ShellContext'
-import { ConfirmDialog, ContextMenu, isContextMenuKey, openContextMenu, Tooltip } from '../../ui'
+import {
+  ConfirmDialog,
+  ContextMenu,
+  isContextMenuKey,
+  openContextMenu,
+  SegmentedControl,
+  Tooltip,
+} from '../../ui'
 import { goToGate, isConnected, runGates } from './machine-state'
 import { setupClearance } from './plan-info'
 import {
   currentValue,
   fullCoords,
+  inWork,
   quickSlotsKey,
   shortLabel,
   slotRow,
   storeGate,
   slotHoverTarget,
   withSlot,
+  workFrameGate,
+  workOffsetOf,
   zeroHoverTarget,
   type QuickSlot,
   type QuickSlotKind,
 } from './quick-slots'
-import { useRunStore, useRunUnits, workZStale, type Axis } from './run-store'
+import { useRun, useRunStore, useRunUnits, workZStale, type Axis } from './run-store'
 import { useGoToOptions } from './useJogHotkeys'
 import { useSettledStatus } from './settled-status'
 import styles from './Run.module.css'
@@ -73,7 +88,7 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
   const goToOptions = useGoToOptions()
   const [confirm, setConfirm] = useState<{ n: number; at: QuickSlot['at'] } | undefined>()
   const titleId = useId()
-  const whyIds = { store: useId(), zero: useId(), position: useId() }
+  const whyIds = { store: useId(), zero: useId(), position: useId(), work: useId() }
   const unit = runMessages.dro.units[units]
 
   // the preview never outlives the panel
@@ -85,6 +100,11 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
     zero: storeWhy ?? runGates(status, { planChosen: false }).workZero,
     position: storeWhy ?? goToGate(status, goToOptions),
   }
+  // DF1676: work coordinates while there are any; the choice stays for when they are back
+  const workWhy = workFrameGate(status)
+  const chosenFrame = useSettings((s) => s.settings.quickSlotFrame)
+  const frame = workWhy === null ? chosenFrame : 'machine'
+  const offset = useRun(useShallow((s) => workOffsetOf(s.status)))
   const previewable = isConnected(status) && status.homed
 
   const save = (kind: QuickSlotKind, index: number, slot: QuickSlot | null) =>
@@ -99,7 +119,9 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
 
   const slotButton = (kind: QuickSlotKind, slot: QuickSlot | null, i: number) => {
     const n = i + 1
-    const coords = slot === null ? undefined : fullCoords(slot.at, units)
+    const inFrame = kind === 'position' ? frame : 'machine'
+    const at = slot === null ? null : inFrame === 'work' ? inWork(slot.at, offset) : slot.at
+    const coords = at === null ? undefined : fullCoords(at, units)
     const reason = slot === null ? why.store : why[kind]
     const reasonId = slot === null ? whyIds.store : whyIds[kind]
     const previews = kind === 'position' && slot !== null && previewable
@@ -134,7 +156,7 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
                 reason ??
                 (coords === undefined
                   ? runMessages.controlTips.slotEmpty(kind)
-                  : runMessages.controlTips.slot(kind, coords, unit))
+                  : runMessages.controlTips.slot(kind, coords, unit, inFrame))
               }
             >
               <button
@@ -142,7 +164,7 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
                 className={styles['quickSlot']}
                 data-quick-slot={kind}
                 data-empty={slot === null ? '' : undefined}
-                aria-label={m.label(kind, n, coords)}
+                aria-label={m.label(kind, n, coords, inFrame)}
                 aria-disabled={reason === null ? undefined : true}
                 {...(reason === null ? {} : { 'aria-describedby': reasonId })}
                 aria-keyshortcuts="Shift+F10"
@@ -171,7 +193,7 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
                 {/* the text ellipsizes in its own box, so the button can carry its 44 px hit area
                     (DF383) */}
                 <span className={styles['quickSlotText']}>
-                  {slot === null ? m.empty : shortLabel(slot.at, units)}
+                  {at === null ? m.empty : shortLabel(at, units)}
                 </span>
               </button>
             </Tooltip>
@@ -184,9 +206,31 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
   const g54 = status.workZero
   return (
     <div role="group" className={styles['quickSlots']} aria-labelledby={titleId}>
-      <span id={titleId} className={styles['quickSlotsTitle']}>
-        {m.title}
-      </span>
+      <div className={styles['quickSlotsHead']}>
+        <span id={titleId} className={styles['quickSlotsTitle']}>
+          {m.title}
+        </span>
+        <SegmentedControl
+          label={m.frame}
+          size="sm"
+          options={[
+            { value: 'machine', label: m.frames.machine },
+            {
+              value: 'work',
+              label: m.frames.work,
+              disabled: workWhy !== null,
+              ...(workWhy === null ? {} : { describedBy: whyIds.work }),
+            },
+          ]}
+          value={frame}
+          onValueChange={(v) => update({ quickSlotFrame: v })}
+        />
+        {workWhy === null ? null : (
+          <span id={whyIds.work} className={styles['srOnly']}>
+            {workWhy}
+          </span>
+        )}
+      </div>
       {KINDS.map((kind) => (
         <div key={kind} className={styles['quickSlotRow']}>
           <span className={styles['quickSlotCaption']} aria-hidden="true">

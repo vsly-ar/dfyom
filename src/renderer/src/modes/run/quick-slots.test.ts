@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/settings'
 import {
   fullCoords,
+  inWork,
   NO_PROJECT_SLOTS_KEY,
   quickSlotsKey,
   shortLabel,
@@ -17,6 +18,8 @@ import {
   storeGate,
   slotHoverTarget,
   withSlot,
+  workFrameGate,
+  workOffsetOf,
   zeroHoverTarget,
 } from './quick-slots'
 
@@ -58,6 +61,22 @@ describe('quick slots (DF217)', () => {
     expect(shortLabel([-0.2, 25.4, 0], 'mm')).toBe('0 25')
     expect(shortLabel([-254, 25.4, 0], 'inch')).toBe('−10 1')
     expect(fullCoords([-412.3, 0, -5], 'mm')).toBe('X −412.300 Y 0.000 Z −5.000')
+  })
+
+  it('DF1676: in work coordinates by the live offset, in both units; none without a work zero', () => {
+    const live = homed({ workZero: [-250, -150, -80] })
+    expect(workOffsetOf(live)).toEqual([-250, -150, -80])
+    const at = inWork([-300, -200, -82], workOffsetOf(live))
+    expect(fullCoords(at, 'mm')).toBe('X −50.000 Y −50.000 Z −2.000')
+    expect(shortLabel(at, 'inch')).toBe('−2 −2')
+    // G92 or a tool length counts as in the Position table
+    expect(workOffsetOf(homed({ mpos: [-10, -10, -10], wpos: [0.1, 0.2, -5] }))).toEqual([
+      -10.1, -10.2, -5,
+    ])
+    expect(workFrameGate(live)).toBeNull()
+    expect(workFrameGate(homed({ workZero: [0, 0, 0] }))).toBe('No work zero is set yet.')
+    expect(workFrameGate(homed({ workZero: [1, 0, 0], homed: false }))).toMatch(/^Home the machine/)
+    expect(workFrameGate(closedStatus())).toBe('Connect to a machine first.')
   })
 
   it('stores only connected and homed (machine coordinates count from power-up before)', () => {

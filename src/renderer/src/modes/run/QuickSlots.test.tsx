@@ -164,6 +164,54 @@ describe('Quick slots (DF217)', () => {
     expect(t.callsOf('run.machine.jog')).toEqual([])
   })
 
+  it('Machine | Work changes only what the position slots read; remembered (DF1676)', async () => {
+    const t = await renderRun()
+    const frame = (name: string) =>
+      within(screen.getByRole('radiogroup', { name: 'Position slots in' })).getByRole('radio', {
+        name,
+      })
+    expect(frame('Work')).toBeDisabled()
+    expect(frame('Work')).toHaveAccessibleDescription('Connect to a machine first.')
+    await connectAndHome(t)
+    await t.user.click(t.slot('Position', 1))
+    await t.user.click(t.slot('Work zero', 1))
+    const stored = () => t.bridge.settingsPatches.filter((p) => 'quickSlots' in (p as object))
+    const before = stored().length
+    await t.user.click(frame('Work'))
+    expect(t.bridge.settingsPatches.at(-1)).toEqual({ quickSlotFrame: 'work' })
+    expect(t.slot('Position', 1)).toHaveTextContent('−50 −50')
+    expect(t.slot('Position', 1)).toHaveAccessibleName(
+      'Position slot 1: X −50.000 Y −50.000 Z −2.000 work; go to X Y',
+    )
+    // an offset is one in machine coordinates
+    expect(t.slot('Work zero', 1)).toHaveTextContent('−250 −150')
+    // the labels follow the work zero, the place stays
+    t.push({ workZero: [-200, -100, -70], wpos: [-100, -100, -12] })
+    expect(t.slot('Position', 1)).toHaveTextContent('−100 −100')
+    await expectNoAxeViolations()
+    t.push({ mpos: [-100, -100, -10], wpos: [100, 0, 60] })
+    await t.user.click(t.slot('Position', 1))
+    await waitFor(() => expect(t.callsOf('run.machine.jog').length).toBeGreaterThan(0))
+    expect((t.callsOf('run.machine.jog') as { to: number[] }[])[0]!.to).toEqual([-300, -200, -10])
+    // nothing was stored anew
+    expect(stored()).toHaveLength(before)
+  })
+
+  it('without a work zero: machine coordinates, the choice kept (DF1676)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    await t.user.click(t.slot('Position', 1))
+    await t.user.click(screen.getByRole('radio', { name: 'Work' }))
+    t.push({ workZero: [0, 0, 0], wpos: [-300, -200, -82] })
+    expect(screen.getByRole('radio', { name: 'Machine' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Work' })).toHaveAccessibleDescription(
+      'No work zero is set yet.',
+    )
+    expect(t.slot('Position', 1)).toHaveAccessibleName(/ machine; go to X Y$/)
+    t.push({ workZero: [-250, -150, -80], wpos: [-50, -50, -2] })
+    expect(screen.getByRole('radio', { name: 'Work' })).toBeChecked()
+  })
+
   it('right-click and Shift+F10: Set stores, Clear empties', async () => {
     const t = await renderRun()
     await connectAndHome(t)

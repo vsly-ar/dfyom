@@ -427,8 +427,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1675](backlog/run.md#df1675) · S2 · Run · alpha 6, design accepted · Set the current tool and confirm its Z0, to skip a needless tool change
 
-- [DF1676](backlog/run.md#df1676) · S3 · Run · alpha 6, design accepted · Quick slots: switch between machine and work coordinates
-
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser

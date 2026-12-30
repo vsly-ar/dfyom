@@ -73,6 +73,29 @@ export function storeGate(status: SettledStatus): string | null {
   return status.homed ? null : runMessages.quickSlots.notHomedHint
 }
 
+/**
+ * DF1676: why the position slots cannot show work coordinates now (they show machine ones then):
+ * without a homed machine or a work zero there are none.
+ */
+export function workFrameGate(status: SettledStatus): string | null {
+  const why = storeGate(status)
+  if (why !== null) return why
+  return status.workZero.some((v) => v !== 0) ? null : runMessages.goTo.noZero
+}
+
+/** DF1676: what turns machine into work coordinates, as the Position table counts it (mm). */
+export function workOffsetOf(status: Pick<RunStatus, 'mpos' | 'wpos'>): Vec3 {
+  const at = (i: 0 | 1 | 2) => Math.round((status.mpos[i] - status.wpos[i]) * 1000) / 1000
+  return [at(0), at(1), at(2)]
+}
+
+/** DF1676: a stored machine position in work coordinates. */
+export const inWork = (at: QuickSlot['at'], offset: Vec3): Vec3 => [
+  at[0] - offset[0],
+  at[1] - offset[1],
+  at[2] - offset[2],
+]
+
 const minus = (s: string) => s.replace(/^-/, '−')
 
 /** The slot's short visible label: X and Y in whole project units ("−412 −233"). */

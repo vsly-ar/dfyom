@@ -450,8 +450,13 @@ export const runMessages = {
     goZero: (axis: string) => (axis === 'Z' ? 'Moves Z only' : `Safe Z first, then ${axis} only`),
     slotEmpty: (kind: 'zero' | 'position') =>
       kind === 'zero' ? 'Empty · click stores the work zero' : 'Empty · click stores the position',
-    slot: (kind: 'zero' | 'position', coords: string, unit: string) =>
-      `${coords} ${unit} · click ${kind === 'zero' ? 'sets G54' : 'goes to X Y'}`,
+    slot: (
+      kind: 'zero' | 'position',
+      coords: string,
+      unit: string,
+      frame: 'machine' | 'work' = 'machine',
+    ) =>
+      `${frame === 'work' ? 'Work ' : ''}${coords} ${unit} · click ${kind === 'zero' ? 'sets G54' : 'goes to X Y'}`,
     goLast: 'Above the stock, over the last cut',
     goZero0: 'Above the work zero',
     restartSim: 'Not homed, as after power-on',
@@ -2258,15 +2263,23 @@ export const runMessages = {
   quickSlots: {
     title: 'Quick slots',
     rows: { zero: 'Zero', position: 'Pos' },
+    /** DF1676: the coordinates the position slots show. */
+    frame: 'Position slots in',
+    frames: { machine: 'Machine', work: 'Work' },
     rowNames: { zero: 'Work zero slots', position: 'Position slots' },
     empty: '+',
     slotName: (kind: 'zero' | 'position', n: number) =>
       `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}`,
     /** The accessible name: the stored value (or empty) and what a click does. */
-    label: (kind: 'zero' | 'position', n: number, coords: string | undefined) =>
+    label: (
+      kind: 'zero' | 'position',
+      n: number,
+      coords: string | undefined,
+      frame: 'machine' | 'work' = 'machine',
+    ) =>
       coords === undefined
         ? `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: empty; store the current ${kind === 'zero' ? 'work zero' : 'position'}`
-        : `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: ${coords} machine; ${kind === 'zero' ? 'set the work zero' : 'go to X Y'}`,
+        : `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: ${coords} ${frame}; ${kind === 'zero' ? 'set the work zero' : 'go to X Y'}`,
     set: 'Set',
     setHint: (kind: 'zero' | 'position') =>
       kind === 'zero' ? 'Store the current work zero (G54)' : 'Store the current machine position',

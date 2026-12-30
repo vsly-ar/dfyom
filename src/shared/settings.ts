@@ -392,6 +392,11 @@ const fields = {
    */
   quickSlots: z.record(z.string().min(1).max(200), QuickSlotsRecordSchema),
   /**
+   * Hardening DF1676: which coordinates the position slots show; what is stored stays machine mm
+   * (docs/modes/run-goto.md#machine-or-work-coordinates-df1676). Not in the dialog.
+   */
+  quickSlotFrame: z.enum(['machine', 'work']),
+  /**
    * Hardening DF228 RL1: the dock's layout per mode and window size class (`run.narrow`,
    * `run.wide`, `run.xwide`; UI state, not in the project; docs/modes/run-layout.md#36-persistence).
    * A null entry (or one that does not parse) is that class's default.
@@ -452,6 +457,7 @@ export const AppSettingsSchema = z.object({
   bedMaps: fields.bedMaps.default({}),
   bedMapMaxAge: fields.bedMapMaxAge.default(BED_MAP_AGE.default),
   quickSlots: fields.quickSlots.default({}),
+  quickSlotFrame: fields.quickSlotFrame.catch('machine').default('machine'),
   dockLayouts: fields.dockLayouts.default({}),
   simQuality: fields.simQuality.catch('balanced').default('balanced'),
   simPractice: fields.simPractice.catch(false).default(false),
@@ -614,6 +620,7 @@ export function mergeSettings(
     ),
     bedMapMaxAge: patch.bedMapMaxAge ?? current.bedMapMaxAge,
     quickSlots: { ...current.quickSlots, ...(patch.quickSlots ?? {}) },
+    quickSlotFrame: patch.quickSlotFrame ?? current.quickSlotFrame,
     dockLayouts: { ...current.dockLayouts, ...(patch.dockLayouts ?? {}) },
     simQuality: patch.simQuality ?? current.simQuality,
     simPractice: patch.simPractice ?? current.simPractice,

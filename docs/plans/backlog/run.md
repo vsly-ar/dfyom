@@ -192,12 +192,6 @@ A wrong Z0 cuts too deep: the design names every event that clears it, a new Z z
 
 Design: [proposal-run-screen.md](../proposal-run-screen.md).
 
-### DF1676
-
-User, 2026-12-29 (TG #1476): a toggle in the Quick slots header between machine and work coordinates.
-
-Design: [proposal-run-screen.md](../proposal-run-screen.md).
-
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

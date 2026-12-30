@@ -50,6 +50,7 @@ const SETTING_NAMES: Record<keyof AppSettings, string> = {
   bedMaps: 'bed maps',
   bedMapMaxAge: 'bed map age',
   quickSlots: 'quick slots',
+  quickSlotFrame: 'the coordinates of the quick slots',
   dockLayouts: 'dock layout',
   simQuality: 'simulation quality',
   simPractice: 'practice errors',

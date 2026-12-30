@@ -397,6 +397,7 @@ describe('AppShell', () => {
         bedMaps: {},
         bedMapMaxAge: 30,
         quickSlots: {},
+        quickSlotFrame: 'machine',
         dockLayouts: {},
         simQuality: 'balanced',
         simPractice: false,

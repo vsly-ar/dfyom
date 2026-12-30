@@ -203,6 +203,12 @@ Under the Position table (before the feed and spindle line) a group **"Quick slo
 - **Files:** `src/renderer/src/modes/run/quick-slots.ts` (pure: the slot record, labels, the settings key, set/clear), `QuickSlots.tsx` (the rows, menu and confirmation), `quickSlots` in `src/shared/settings.ts`, `GoToRequest.xy` (DF242, was `point`) in `run-store.ts` and its use in `GoToDialog.tsx`.
 - **Tests:** `quick-slots.test.ts` (the key without the copy suffix, rows, set/clear, labels, the store gate, the setting's schema and merge), `QuickSlots.test.tsx` (disabled with why until homed and nothing stored unhomed, an empty slot stores per project id, a filled position slot goes there in the safe order, a work zero slot's confirmation and `run.workZero.set`, right-click and Shift+F10 Set/Clear; axe).
 
+### Machine or work coordinates (DF1676)
+
+Status: implemented (2026-12-30, RS6 of [proposal-run-screen.md](../plans/proposal-run-screen.md#8-smaller-wishes), user TG #1476)
+
+A switch **Machine | Work** in the Quick slots header says in which coordinates the **position** slots read: label, tooltip and accessible name. It is remembered in the app settings (`quickSlotFrame`). Slots stay stored in machine coordinates and a click goes to the same place. The offset is the Position table's (`workOffsetOf`: G54 with G92 and a tool length), so a new work zero changes the labels at once. The work zero slots are G54 offsets and always read in machine coordinates. Not connected, not homed or without a work zero, Work is off and says why; the choice comes back with the work zero.
+
 ## Hover preview (DF218)
 
 Status: implemented (2026-12-02; hardening [DF218](../plans/archive/log-2026-12.md#df218)).
