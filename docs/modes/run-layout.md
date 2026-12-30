@@ -370,6 +370,7 @@ A dock pane whose tabs are all away leaves its width to the others; the saved wi
 
 The alarm, door and lost-connection panels show at once. While the pointer is in the part that scrolls, they lie over its content instead of pushing it down (`useAlertRoom` in [`alert-room.ts`](../../src/renderer/src/modes/run/alert-room.ts)), and the folds, the Connection section and Homing coming into view wait too. All of it follows when the pointer leaves that part; with a held jog button, when it is released. So Home and the jog pad never come to lie under a finger that was pressing something else.
 
+- Where the pointer is, every `pointerover` in the window says (DF1693), not React's enter and leave: those miss a control removed under the pointer as a window opens over it. A list or tip that a control there opened counts as part of it.
 - What waits is only the layout: the controls are on or off by the live status, and a section locked by the run can be opened at once.
 - Jog stays pinned until then too; in an alarm it is not pinned. The sidebar doesn't scroll for an alarm: its panel and Reset are above the part that scrolls, and the passes stay in view. Not homed without an alarm, Homing comes into view, and the sidebar goes back where it was once homed (with the pointer in it, when that leaves), unless the user scrolled.
 - An alarm in a run also opens the Machine alarm window. It covers the sidebar, so what changes under it takes no click; Reset stays where it is, over the window's backdrop.
