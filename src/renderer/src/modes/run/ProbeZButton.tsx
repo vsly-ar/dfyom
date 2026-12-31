@@ -13,6 +13,7 @@
 // docs/modes/run-probing.md#a-touch-before-each-probe-z-df168, #probing-tab-without-the-probe-input-df244
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
+import type { RunStatus } from '../../../../core/run/service'
 import { lengthSource } from '../../messages/dfm'
 import { overTop, runMessages, runTips } from '../../messages/run'
 import {
@@ -27,7 +28,14 @@ import {
   useInfoSlotHost,
 } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
-import { formatLength, surfaceName, topPlace } from './machine-state'
+import {
+  activeJob,
+  formatLength,
+  isConnected,
+  isCriticalAlarm,
+  surfaceName,
+  topPlace,
+} from './machine-state'
 import { plateThickness } from './plan-info'
 import { NO_PLAN, useRun, useRunStore } from './run-store'
 import { useRetractAsk, useVirtualTouch } from './ProbeInput'
@@ -80,7 +88,7 @@ export function ProbeZButton({
   /** DF1692: no run says where the tool stands: ask whether it is over this. */
   askOver?: string
 }): React.JSX.Element | null {
-  const [open, setOpen] = useAsking(gate)
+  const [open, setOpen] = useAsking()
   const retractAsk = useRetractAsk(doc)
   const slot = useInfoSlotHost()
   // DF677: Alt+P opens the confirmation; DF1518: `probeStart` probes (inline, and in the
@@ -153,6 +161,7 @@ export function ProbeZButton({
           retractAsk={retractAsk}
           hotkey={startKey}
           over={over}
+          blocked={disabled}
           onClose={() => setOpen(false)}
           onProbe={() => (over === undefined ? onProbe(thickness) : onProbe(thickness, true))}
         />
@@ -190,19 +199,25 @@ function useAsk(units: UnitSystem): Ask | undefined {
 }
 
 /**
- * DF1692: whether Probe Z asks. It asks for the wait it was opened in: once probing is not possible
- * (`gate`: the connection dropped) or the run waits no more, or for another tool, it closes for good
- * and `onDrop` runs.
+ * DF1692: the wait a question of Probe Z belongs to; undefined: disconnected or in an alarm. A move
+ * (the jog down to the plate that makes the touch), a hold or an open door doesn't end it.
  */
-function useAsking(gate: string | null, onDrop?: () => void): [boolean, (open: boolean) => void] {
-  const wait = useRun(({ status: { job } }) =>
-    job === undefined
-      ? 'no run'
-      : [job.jobId, job.phase, job.line, job.toolChange?.n ?? ''].join(' '),
-  )
+function askedIn(s: RunStatus): string | undefined {
+  if (!isConnected(s) || isCriticalAlarm(s) || s.state.startsWith('Alarm')) return undefined
+  const job = activeJob(s)
+  if (job === undefined) return 'no run'
+  return [job.jobId, job.phase, job.line, job.toolChange?.n ?? ''].join(' ')
+}
+
+/**
+ * DF1692: whether Probe Z asks. Once the wait it was opened in is over (`askedIn`), it closes for
+ * good and `onDrop` runs.
+ */
+function useAsking(onDrop?: () => void): [boolean, (open: boolean) => void] {
+  const wait = useRun((s) => askedIn(s.status))
   const [openIn, setOpenIn] = useState<string>()
   const [drops, setDrops] = useState(0)
-  const asks = openIn === wait && gate === null
+  const asks = openIn !== undefined && openIn === wait
   if (openIn !== undefined && !asks) {
     setOpenIn(undefined)
     setDrops(drops + 1)
@@ -289,11 +304,14 @@ function ProbeZConfirm({
   retractAsk,
   hotkey,
   over,
+  blocked,
   onClose,
   onProbe,
 }: {
   /** DF1692: the surface the tool is not known to be over. */
   over: Ask | undefined
+  /** Not now: the machine moves, or a probe runs. */
+  blocked: boolean
   /** DF1518: the key that probes. */
   hotkey: HotkeyMarks
   plate: string
@@ -312,7 +330,7 @@ function ProbeZConfirm({
       title={over === undefined ? m.confirmTitle : over.title}
       description={`${over === undefined ? '' : `${over.text} `}${m.confirmDescription(plate, surface)}`}
       confirmLabel={m.confirm}
-      confirmDisabled={fresh !== 'seen' || touching || !retractOk(retract)}
+      confirmDisabled={blocked || fresh !== 'seen' || touching || !retractOk(retract)}
       confirmDescribedBy={lineId}
       // DF1692: a key opens the question, it does not answer it
       {...(over === undefined ? { confirmHotkey: hotkey } : {})}
@@ -455,7 +473,7 @@ function InlineProbeZ({
   // DF244: the touch since the dialog opened is the probe check (no session check besides)
   const ready = touch.ready
   // (the touch seen was for the wait it asked in)
-  const [asking, setAsking] = useAsking(gate, touch.reset)
+  const [asking, setAsking] = useAsking(touch.reset)
   const probe = (overSurface?: true) => {
     touch.reset()
     if (overSurface === undefined) onProbe(thickness)

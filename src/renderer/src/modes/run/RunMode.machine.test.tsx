@@ -774,8 +774,8 @@ describe('Run mode', () => {
     const OPEN = { state: 'open', target: 'virtual', timeScale: 1 } as const
     type Where = 'tool change' | 'dock at a tool change' | 'dock' | 'setup change'
 
-    /** Probe Z's question open in `where`, the plate touched: a click or Enter would probe. */
-    async function asking(where: Where) {
+    /** Probe Z's question open in `where`; `touched`: a click or Enter would probe. */
+    async function asking(where: Where, touched = true) {
       const t = await renderRun({ plate: '10' })
       await connectAndHome(t)
       if (where === 'setup change') {
@@ -804,6 +804,7 @@ describe('Run mode', () => {
               ? 'Probe Z here?'
               : 'Is the tool over Facing 1 floor?',
       })
+      if (!touched) return t
       touchProbe(t)
       expect(within(asks).getByRole('button', { name: /^Probe$|: probe$/ })).toBeEnabled()
       return t
@@ -818,6 +819,62 @@ describe('Run mode', () => {
         t.machine.push({})
         await closed()
         t.machine.push({ connection: OPEN, state: 'Idle', homed: true })
+        await t.user.keyboard('{Enter}')
+        expect(screen.queryByRole('alertdialog')).toBeNull()
+        expect(t.callsOf('run.machine.probeZ')).toEqual([])
+      },
+    )
+
+    it.each(['tool change', 'dock at a tool change', 'dock', 'setup change'] as const)(
+      'the machine moves, holds or has its door open (%s): it stays, Probe waits',
+      async (where) => {
+        const t = await asking(where)
+        const asks = screen.getByRole('alertdialog')
+        const probe = within(asks).getByRole('button', { name: /^Probe$|: probe$/ })
+        for (const state of ['Jog', 'Hold:1', 'Hold:0', 'Door:1', 'Check', 'Run']) {
+          t.machine.push({ state })
+          expect(asks, state).toBeVisible()
+          expect(probe, state).toBeDisabled()
+          await t.user.keyboard('{Enter}')
+          // the last report of a move has its end, the next one Idle
+          t.machine.push({ mpos: [-1, -1, -20] })
+          t.machine.push({ state: 'Idle' })
+          expect(probe, state).toBeEnabled()
+        }
+        expect(t.callsOf('run.machine.probeZ')).toEqual([])
+        await t.user.click(probe)
+        expect(t.callsOf('run.machine.probeZ')).toHaveLength(1)
+      },
+    )
+
+    it.each(['dock at a tool change', 'dock'] as const)(
+      'jogged down onto the plate and up again (%s): that is the touch',
+      async (where) => {
+        const t = await asking(where, false)
+        const asks = screen.getByRole('alertdialog')
+        const probe = within(asks).getByRole('button', { name: 'Probe' })
+        expect(probe).toBeDisabled()
+        t.machine.push({ state: 'Jog', mpos: [-1, -1, -30] })
+        t.machine.push({ mpos: [-1, -1, -61], pins: 'P' })
+        t.machine.push({ state: 'Idle' })
+        expect(asks).toHaveTextContent('Touching')
+        expect(probe).toBeDisabled()
+        t.machine.push({ state: 'Jog', mpos: [-1, -1, -40], pins: '' })
+        expect(asks).toHaveTextContent('Touch seen')
+        expect(probe).toBeDisabled()
+        t.machine.push({ state: 'Idle', mpos: [-1, -1, -1] })
+        await t.user.click(probe)
+        expect(t.callsOf('run.machine.probeZ')).toHaveLength(1)
+      },
+    )
+
+    it.each(['tool change', 'dock at a tool change', 'dock'] as const)(
+      'an alarm (%s): it closes, and stays closed once unlocked',
+      async (where) => {
+        const t = await asking(where)
+        t.machine.push({ state: 'Alarm' })
+        await closed()
+        t.machine.push({ state: 'Idle' })
         await t.user.keyboard('{Enter}')
         expect(screen.queryByRole('alertdialog')).toBeNull()
         expect(t.callsOf('run.machine.probeZ')).toEqual([])
