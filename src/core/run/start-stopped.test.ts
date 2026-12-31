@@ -141,10 +141,16 @@ type Moment = (typeof MOMENTS)[number]
 
 const LAG = 15
 
-async function stopped(t: T, start: readonly [string, object], moment: Moment, stop: Stop) {
+async function stopped(
+  t: T,
+  start: readonly [string, object],
+  moment: Moment,
+  stop: Stop,
+  lag = LAG,
+) {
   const from = port(t).written.length
   const p = port(t)
-  p.lagMs = LAG
+  p.lagMs = lag
   let gave: unknown
   let done = false
   let began = () => {}
@@ -422,8 +428,11 @@ describe('modes a pendant left', () => {
       const bad: string[] = []
       for (const [name, stop] of Object.entries(stops))
         for (const moment of ['with the click', 'preparing', '$G'] as const) {
+          // the app's own reads after the last Reset are through (it puts modes back itself)
+          await sleep(200)
           port(t).setModes(mode)
-          const { r, done, sent } = await stopped(t, start, moment, stop)
+          // `$G` answered late: the stop is in the host before a mode line could go out
+          const { r, done, sent } = await stopped(t, start, moment, stop, 60)
           const at = `${name}, ${moment}`
           const out = sent.filter((l) => !ASKED.test(l))
           if (!done) bad.push(`${at}: the moment never came`)

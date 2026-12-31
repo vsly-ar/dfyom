@@ -53,6 +53,8 @@ export class LoopbackPort implements ControllerTransport {
   answer?: ((line: string) => readonly string[] | undefined) | undefined
   /** DF1230: everything the controller says arrives this much later (ms on the timers), in order. */
   lagMs = 0
+  /** What is still on its way: also after `lagMs` went down, nothing overtakes it. */
+  private readonly late: Uint8Array[] = []
   private cutIn: number | undefined
   private cutFrom: { readonly line: string; readonly bytes: number } | undefined
 
@@ -74,8 +76,10 @@ export class LoopbackPort implements ControllerTransport {
     inner.onData((bytes) => {
       if (this.muted) return
       if (this.holding) this.held.push(bytes)
-      else if (this.lagMs > 0) timers.setTimeout(() => this.deliver(bytes), this.lagMs)
-      else this.deliver(bytes)
+      else if (this.lagMs > 0 || this.late.length > 0) {
+        this.late.push(bytes)
+        timers.setTimeout(() => this.deliver(this.late.shift()!), this.lagMs)
+      } else this.deliver(bytes)
     })
   }
 
