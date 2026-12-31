@@ -90,13 +90,17 @@ export function MachineToolbar({
   const resumable = canResume(status) && status.holdSpindle !== 'starting'
   useHoldSpindleAuto(status, store)
 
-  // Escape = feed hold while streaming (decision 11); it also closes the top overlay, so no
+  // Escape = feed hold while streaming (decision 11), Stop before the first line; it also closes the top overlay, so no
   // preventDefault. The window's capture phase, listening from the start (alpha UXR9): neither a
   // focused control nor a key recorder or menu opened later can swallow it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = store.getState()
-      if (e.key === 'Escape' && activeJob(s.status)?.phase === 'streaming') void s.hold()
+      if (e.key !== 'Escape') return
+      const active = activeJob(s.status)
+      if (active?.phase === 'streaming') void s.hold()
+      // DF1731: a start still being prepared or checked has nothing to hold: it is stopped
+      else if (active === undefined && s.starting !== undefined) void s.stop()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)

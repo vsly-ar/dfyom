@@ -310,7 +310,9 @@ export function AirPassEndNote({ ended }: { ended: RunEnd }): React.JSX.Element 
     ended.kind === 'done'
       ? m.done(runMessages.progress.elapsed(ended.summary.elapsedSeconds))
       : ended.kind === 'stopped'
-        ? m.stopped
+        ? ended.beforeStart === true
+          ? runMessages.progress.stoppedBefore
+          : m.stopped
         : notStarted(ended.error)
           ? m.notStarted
           : m.failed

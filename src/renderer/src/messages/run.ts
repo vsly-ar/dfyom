@@ -2643,6 +2643,8 @@ export const runMessages = {
     doneHint: (withoutWaits: string) =>
       `The plan's estimate leaves out the waits at tool changes and pauses. Without them the run took ${withoutWaits}.`,
     stopped: 'Run stopped',
+    /** DF1731: Stop or Esc before the first line. */
+    stoppedBefore: 'Stopped before it started',
     failed: 'Run failed',
     /** DF1572: refused before the machine got anything. */
     notStarted: 'Run did not start',

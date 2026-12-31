@@ -291,7 +291,10 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const wait = waitKey(status)
   const repeatsConnect = gates.start === runMessages.why.notConnected
   // DF1572: refused before the machine got anything: no lines, no section, no power question
-  const refused = ended?.kind === 'failed' && notStarted(ended.error)
+  const refused =
+    (ended?.kind === 'failed' && notStarted(ended.error)) ||
+    // DF1731: and a start stopped before its first line
+    (ended?.kind === 'stopped' && ended.beforeStart === true)
   const showProgress = job !== undefined || (jobId !== undefined && hasProgress && !refused)
   const plan = planId === undefined || doc === undefined ? undefined : doc.plans[planId]
   const units = useRunUnits(doc)
@@ -314,7 +317,10 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const homingSaid = readinessShown && gates.start === runMessages.why.homeFirst
   const startable = !recovering && job === undefined && (file !== undefined || doc !== undefined)
   // DF1232: a small cut's end is said beside the interrupted run's panel: it is not that run's
-  const endShown = !recovering || ended?.smallCut !== undefined
+  const endShown =
+    !recovering ||
+    ended?.smallCut !== undefined ||
+    (ended?.kind === 'stopped' && ended.beforeStart === true)
   const powerLostOffered =
     endShown &&
     !refused &&
@@ -777,7 +783,9 @@ function EndNote({ ended }: { ended: RunEnd }): React.JSX.Element {
           planned === undefined ? undefined : m.elapsed(planned),
         )
       : ended.kind === 'stopped'
-        ? m.stopped
+        ? ended.beforeStart === true
+          ? m.stoppedBefore
+          : m.stopped
         : notStarted(ended.error)
           ? m.notStarted
           : m.failed
@@ -785,7 +793,7 @@ function EndNote({ ended }: { ended: RunEnd }): React.JSX.Element {
   return (
     <p className={styles['endNote']} data-kind={ended.kind} role="status">
       <span>{text}</span>
-      {ended.kind === 'stopped' ? (
+      {ended.kind === 'stopped' && ended.beforeStart !== true ? (
         <Info label={runMessages.about(text)} align="end" testId="end-info">
           {runTip('resume', simulated ? m.stoppedHintSimulated : m.stoppedHint)}
         </Info>

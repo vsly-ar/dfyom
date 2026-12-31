@@ -474,9 +474,15 @@ export const holdSpindleAutoDue = (s: SettledStatus): boolean =>
  * Stop's gate (DF35, docs/modes/run.md#stop-only-when-something-can-be-stopped-df35): allowed with
  * a run job or while the machine moves or is held; otherwise why there is nothing to stop.
  * `pending`: the window's commands under way: a laser move stands between its steps too (DF1230).
+ * `starting`: a start of this window that no status names yet (DF1731).
  */
-export function stopGate(s: SettledStatus, pending: readonly string[] = []): Gate {
+export function stopGate(
+  s: SettledStatus,
+  pending: readonly string[] = [],
+  starting?: true | string,
+): Gate {
   if (!isConnected(s)) return m.why.notConnected
+  if (starting !== undefined) return null
   if (pending.includes('run.laser.move')) return null
   if (activeJob(s) !== undefined || s.console === true) return null
   return /^(Jog|Home|Run|Hold|Door)/.test(s.state) ? null : m.why.nothingToStop

@@ -118,7 +118,7 @@ The virtual machine plays GRBL's homing cycle in time (Z, then X and Y together;
 
 ### Stop only when something can be stopped (DF35)
 
-Stop is enabled while there is something to stop: a run job (any phase, including waits), or the machine moving or held without one (`Jog` → jog cancel; `Home` → reset, `ALARM:6`; `Run`, `Hold`, `Door` without a job → reset). Otherwise (Idle, Alarm, Check, not connected) it is disabled and says why ("Nothing to stop: the machine is not moving."). Feed hold (while streaming), Resume (while held) and "Reset (immediate)" (always, while connected) keep the other paths reachable.
+Stop is enabled while there is something to stop: a run job (any phase, including waits), or the machine moving or held without one (`Jog` → jog cancel; `Home` → reset, `ALARM:6`; `Run`, `Hold`, `Door` without a job → reset). From the click on Start on it is enabled too, while the program is prepared and checked and no status names the job yet (`starting` in the run store, DF1731): Stop, its key and Esc end the start, and the window says "Stopped before it started". Only this window's own runs, air passes and laser tests; a quick or calibration cut counts once its status names it. Otherwise (Idle, Alarm, Check, not connected) it is disabled and says why ("Nothing to stop: the machine is not moving."). Feed hold (while streaming), Resume (while held) and "Reset (immediate)" (always, while connected) keep the other paths reachable.
 
 ### External holds (DF82)
 

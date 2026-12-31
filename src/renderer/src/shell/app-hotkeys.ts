@@ -191,7 +191,7 @@ export function toggleJog(ui: UiStore): void {
 /** Stop: the Stop button's handler and gate (RunStop), from anywhere. */
 export function stopFromKey(ctx: HotkeyContext): void {
   const run = ctx.run.getState()
-  const gate = stopGate(run.status, run.pending)
+  const gate = stopGate(run.status, run.pending, run.starting)
   if (gate !== null) return notify(ctx, 'stop', gate)
   void run.stop()
 }
