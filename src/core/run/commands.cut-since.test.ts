@@ -28,7 +28,7 @@ import {
 } from './commands.run.fixture'
 import type { ToolChangeInfo } from './grbl/sender'
 import { JOURNAL_FORMAT } from './journal'
-import { NO_CUTS } from './cut-ledger'
+import { NO_CUTS, type CutLedger } from './cut-ledger'
 
 afterEach(closeClients)
 
@@ -218,15 +218,17 @@ describe('the last plan run stays known (DF1692)', () => {
     120_000,
   )
 
-  it('the same part again: nothing is asked, and no spot is named', async () => {
+  it('the same part again: nothing is asked, and no spot on the stock top is named', async () => {
     const { t } = await made()
     expectOk((await run(t, { piece: 'new' })) as never)
     const first = await places(t, {})
     expect(first.length).toBeGreaterThan(0)
-    first.forEach(noSpot)
+    // (but on a floor that the run cuts itself, which is clear of all it cuts)
+    const stockTop = (tcs: ToolChangeInfo[]) => tcs.filter((tc) => tc.floor !== true)
+    stockTop(first).forEach(noSpot)
     expectOk(await check(t))
     expect(await places(t, {})).toEqual(first)
-    for (const tc of await places(t, { piece: 'same' })) noSpot(tc)
+    stockTop(await places(t, { piece: 'same' })).forEach(noSpot)
     const fresh = await places(t, { piece: 'new' })
     expect(fresh.some((tc) => tc.place?.uncut === true)).toBe(true)
   }, 120_000)
@@ -330,6 +332,46 @@ describe('the last plan run stays known (DF1692)', () => {
     const e = expectErrCode(await check(t, { from: ops(t).at(-1) }), 'run.state')
     expect(e.issues[0]?.params).toMatchObject({ ended: true })
     for (const tc of await places(t, { piece: 'same', toolChangeFirst: true })) noSpot(tc)
+  }, 120_000)
+
+  it('stopped by the user, the app started again: the same piece is chosen at first', async () => {
+    const k = kept()
+    const t = await part(k, 'band', false, false, files)
+    await connect(t, 'serial')
+    const r = await begin(t, { piece: 'new', toolChangeFirst: true })
+    expect(await waitFor(() => waits(t))).toBe(true)
+    expectOk(await t.run('run.job.continue', zRight(t), ui))
+    expect(await waitFor(() => t.status().job?.operation?.phase === 'running')).toBe(true)
+    // past the pause for the spindle: in the cut
+    expect(await waitFor(() => waits(t))).toBe(true)
+    expectOk(await t.run('run.job.continue', {}, ui))
+    expect(await waitFor(() => (t.status().job?.line ?? 0) > 45)).toBe(true)
+    expectOk(await t.run('job.abort', { jobId: r.jobId }, ui))
+    await r.result
+    await waitFor(() => t.status().job === undefined && t.status().state === 'Idle')
+    const journal = k.journal.at(-1)!
+    expect(journal.state).toBe('stopped')
+    // "Resume from where it stopped"
+    const { stopLine } = journal.operations!.operations.find((o) => o.stopLine !== undefined)!
+    const chosen = async () => {
+      const e = expectErrCode(await check(t, { fromLine: stopLine }), 'run.state')
+      expect(e.issues[0]).toMatchObject({ rule: 'pieceUnknown' })
+      return e.issues[0]!.params?.['ended'] !== true
+    }
+    expect(await chosen()).toBe(true)
+    // with the ledger, and without one (an older version ran)
+    restart(t, journal)
+    expect(await chosen()).toBe(true)
+    restart(t, journal, NO_CUTS)
+    expect(await chosen()).toBe(true)
+    // and one of the virtual machine, as `run-recovery-launch.e2e.ts` leaves it
+    const { real: _, ...operations } = journal.operations!
+    restart(t, { ...journal, operations }, NO_CUTS)
+    const ledgers = t.client as unknown as { ledgers: { virtual: CutLedger } }
+    expect(ledgers.ledgers.virtual).toMatchObject({
+      last: { jobId: journal.job.jobId },
+      records: [{ jobId: journal.job.jobId }],
+    })
   }, 120_000)
 
   it('a setup change: the same piece is chosen at first, only right after the setup before', async () => {

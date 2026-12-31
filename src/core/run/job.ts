@@ -1497,6 +1497,24 @@ const namesSpots = (
   markedCutUnits(plan, setupId).length === 0
 
 /**
+ * Whether the piece is known to have cuts that the plan as it is does not have (DF1692): of the plan
+ * before it was changed, at another X/Y zero, or of something else; kept in the record until a new
+ * piece. Without them a run may name a spot on a floor that it has cut itself, whatever piece was
+ * said, for that spot is clear of every cut of the plan.
+ * Doc: docs/modes/run-operations.md#a-floor-the-run-has-cut
+ */
+const hasOtherCuts = (
+  piece: Piece | undefined,
+  cuts: Pick<ProvenCuts, 'unsure'> & { readonly otherwise?: true; readonly zeroMoved?: true },
+  zero: PieceZero,
+): boolean =>
+  piece !== 'new' &&
+  (cuts.unsure !== undefined ||
+    cuts.otherwise === true ||
+    cuts.zeroMoved === true ||
+    zero.zeroMoved !== undefined)
+
+/**
  * DF691: what a start of the setup may count on as cut, from the run's operation record
  * (docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691); DF694:
  * nothing on a new piece; DF1121: nor what another toolpath than the plan's now cut.
@@ -1519,6 +1537,8 @@ async function startCuts(
     /** DF1692: what the plan's record has cut, and whether a start asks which piece it is for it. */
     made?: readonly MadeCut[] | undefined
     asks?: boolean
+    /** DF1692: a cut of the record is not one the plan has now. */
+    otherwise?: true
     /** DF1692: what the record has and does not count (`unsure`): the piece is asked about it too. */
     uncounted?: ProvenCuts['stands']
     /** DF1692: as the plan's record has it. */
@@ -1581,6 +1601,7 @@ async function startCuts(
         : { unsure, uncounted: earlierCuts(plan, setupId, record, serial, keys, older).stands }),
       made,
       asks: !sameAgain(plan, record, made, changed),
+      ...(changed || record?.otherCuts === true ? { otherwise: true as const } : {}),
       ...(piece === 'new' ? { newPiece: true as const } : {}),
       past,
       ...(serial && record?.zeroMoved === true ? { zeroMoved: true as const } : {}),
@@ -2287,6 +2308,7 @@ async function checkAndStart(
   // before the stream starts: the host's progress ticks may arrive before startJob resolves,
   // and this tick must not overwrite them (done never goes back)
   ctx.progress({ done: 0, total: program.lines.length, label: `${prefix}started` })
+  const otherCuts = hasOtherCuts(piece, cuts, pieceZero)
   // the host refuses if the G54, the machine copy or the target changed since the check
   const about: JobAbout = {
     plan: run.runPlan,
@@ -2306,6 +2328,7 @@ async function checkAndStart(
     cuts: {
       stands,
       ...(cuts.zeroMoved === undefined ? {} : { zeroMoved: true as const }),
+      ...(otherCuts ? { otherCuts: true as const } : {}),
       keys: cuts.keys,
       moves: e.ranMoves(),
       zeroAt: cuts.zeroAt,
@@ -2313,6 +2336,10 @@ async function checkAndStart(
     },
     ...(piece === 'new' ? { newPiece: true as const } : {}),
     ...(namesSpots(stored, setupId, { ...run.at, from }) ? { spots: true as const } : {}),
+    ...(otherCuts || run.at.airPass !== undefined ? {} : { floors: true as const }),
+    ...(pieceZero.cutZero !== undefined || (piece === undefined && (cuts.made ?? []).length > 0)
+      ? { zeroKept: true as const }
+      : {}),
     // DF248: the run card's feature level
     ...featuresOf(plan, setupId),
     ...projectOf(ctx),

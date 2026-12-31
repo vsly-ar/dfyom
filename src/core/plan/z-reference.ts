@@ -180,6 +180,11 @@ export interface ToolRunZRef {
   /** Every eligible surface, the up face first, then in machining order. */
   readonly candidates: readonly ZRefCandidate[]
   readonly findings: readonly PlanWarning[]
+  /**
+   * DF1692: the reference is a floor of this plan: the plan operation that cuts it, last before the
+   * run, and whether its spot is clear of every cut of the whole plan, later setups' too.
+   */
+  readonly floor?: { readonly planOperationId: string; readonly clear: boolean } | undefined
   /** The reference drawn in the viewport (undefined without a reference). */
   readonly outline?: ZRefOutline | undefined
   /**
@@ -518,8 +523,9 @@ function* computeSteps(
   const cutOffs: CutOffSoFar[] = []
   const out: ToolRunZRef[] = []
   const inputs: (RunInput | undefined)[] = []
-  // DF1607: a run's spot is chosen once its own cuts are known, at the end of its setup
+  // DF1607: a run's spot is chosen once its own cuts are known, DF1692: and all later ones
   let waiting: { readonly from: RunInput; readonly at: number; readonly run: number }[] = []
+  const placing: { readonly from: RunInput; readonly at: number; last(): RunInput['last'] }[] = []
   const zeros: PlanWarning[] = []
   const faces = new Map<string, SetupFaces>()
   const facings: (FacingCut & {
@@ -711,9 +717,11 @@ function* computeSteps(
       const left = surfacesAt[Math.max(end, lastCut) + 1]?.find(
         (s) => s.id === STOCK_FACE[direction],
       )
-      const input = left === undefined ? from : { ...from, left }
-      inputs[at] = input
-      out[at] = yield* runReference(input)
+      placing.push({
+        from: left === undefined ? from : { ...from, left },
+        at,
+        last: () => inBand(port, level(), band),
+      })
     }
     waiting = []
     base += setup.operations.length
@@ -728,6 +736,11 @@ function* computeSteps(
       surfaces: surfacesAt,
       facings: facingsAt,
     })
+  }
+  for (const { from, at, last } of placing) {
+    const input = { ...from, last: last() }
+    inputs[at] = input
+    out[at] = yield* runReference(input)
   }
   return { runs: out, inputs, held: new Map(), zeros, faces }
 }
@@ -791,6 +804,8 @@ interface RunInput {
   readonly cutOffs: readonly CutOffSoFar[]
   /** DF1607: what the run itself leaves of the up face; absent: nothing, or not known. */
   readonly left?: FlatSurface
+  /** DF1692: the setup's surfaces once the whole plan is cut. */
+  readonly last?: readonly FlatSurface[] | undefined
   /** The work zero in the setup frame. */
   readonly zero: Vec2
   /** DF1592: the workholding the spots must be clear of; absent: none counts. */
@@ -1025,6 +1040,50 @@ function lastingSpot(r: RunInput, s: FlatSurface, usual: SurfaceSpot): SurfaceSp
     : { ...found, ...(usual.area === undefined ? {} : { area: usual.area }) }
 }
 
+/** DF1692: floor `s` as the whole plan leaves it; undefined: gone, or cut deeper. */
+const lastFloor = (r: RunInput, s: FlatSurface): FlatSurface | undefined =>
+  r.last?.find((x) => x.id === s.id && Math.abs(x.level - s.level) < 1e-6)
+
+type SpotKind = Pick<ZRefCandidate, 'small' | 'bridged'>
+
+/**
+ * DF1692: whether a spot of floor `s` is clear of every cut of the whole plan: the piece may have
+ * some of them already. A plate that lies across cuts does so only when no more are to come.
+ */
+function clearOfAll(r: RunInput, s: FlatSurface, kind: SpotKind, at: Vec2): boolean {
+  const last = lastFloor(r, s)
+  if (last === undefined) return false
+  const bare = toolClearance(r.toolRadius)
+  const fits = (clearance: number) => spotFits(r.port, last.patch, clearance, at, r.frame)
+  if (kind.bridged) return sameArea(s, last) && r.port.contains(last.patch, r.frame.fromWcs(at))
+  return fits(kind.small ? bare : Math.max(bare, r.plate / 2 + SPOT_MARGIN))
+}
+
+const sameArea = (a: FlatSurface, b: FlatSurface): boolean =>
+  Math.abs(regionArea(a.patch) - regionArea(b.patch)) < 1e-6
+
+/**
+ * DF1692: the spot on a floor clear of every cut of the whole plan; `usual` when it is, and when no
+ * other place is as good.
+ * Doc: docs/modes/z-reference.md#a-floor-clear-of-the-whole-plan-df1692
+ */
+function clearSpot(r: RunInput, s: FlatSurface, usual: SurfaceSpot): SurfaceSpot {
+  const kind = (x: SurfaceSpot): SpotKind => ({
+    small: x.small,
+    bridged: !x.small && x.area !== undefined,
+  })
+  const last = lastFloor(r, s)
+  if (last === undefined || sameArea(s, last) || clearOfAll(r, s, kind(usual), usual.spot.at))
+    return usual
+  const found = freeSpot(r.port, last, r, r.holding)
+  return found !== undefined &&
+    found.small === usual.small &&
+    found.area === undefined &&
+    clearOfAll(r, s, kind(found), found.spot.at)
+    ? found
+    : usual
+}
+
 /** A spot area less what holds a tool, or a plate `plate` across (0: none), off it. */
 type Trim = (area: Region, plate: number) => Region | undefined
 
@@ -1088,7 +1147,11 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
     yield
     const free = freeSpot(port, s, r, r.holding)
     const found =
-      (free !== undefined && s.id === top ? lastingSpot(r, s, free) : free) ??
+      (free === undefined
+        ? undefined
+        : s.id === top
+          ? lastingSpot(r, s, free)
+          : clearSpot(r, s, free)) ??
       (r.holding === undefined ? undefined : surfaceSpot(port, s, r))
     if (found === undefined) continue
     const { spot, small, area } = found
@@ -1383,6 +1446,17 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
       `${zRefText(zRef)} has room for ${toolName} but not for the touch plate: touch off by hand (paper or feeler), or choose another surface`,
       { surface: zRef.surface },
     )
+  const owner = surfaceOwner(r, zRef)
+  const cutter = owner === undefined ? undefined : r.cutBy.get(owner)
+  const floor =
+    zRef === undefined || cutter === undefined
+      ? undefined
+      : {
+          planOperationId: cutter.op.id,
+          clear:
+            zRef.blocked !== true &&
+            r.surfaces.some((s) => s.id === zRef.surface && clearOfAll(r, s, zRef, zRef.at)),
+        }
   let outline: ZRefOutline | undefined
   const drawn =
     zRef === undefined
@@ -1422,6 +1496,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
     run: r.run,
     toolNumber: r.toolNumber,
     zRef,
+    ...(floor === undefined ? {} : { floor }),
     ...(unusable === undefined ? {} : { unusable }),
     ...(onPlane === undefined ? {} : { onPlane }),
     candidates,
@@ -1430,6 +1505,10 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
     pickable,
   }
 }
+
+/** The design operation whose floor the reference is on; undefined: the up face, or none. */
+const surfaceOwner = (r: RunInput, zRef: ZRef | undefined): string | undefined =>
+  zRef === undefined || zRef.top ? undefined : r.surfaces.find((s) => s.id === zRef.surface)?.owner
 
 /**
  * DF670: the bridged spot of a patch whose cuts leave no spot clear of them with room for the

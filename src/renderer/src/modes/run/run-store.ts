@@ -1373,7 +1373,8 @@ export interface RunState {
    */
   setWorkPosition(at: Readonly<Partial<Record<Axis, number>>>): Promise<boolean>
   /** Z touch plate (`run.machine.probeZ`, M4): a job; a miss shows in the alarm panel. */
-  probeZ(plateThickness: number): Promise<void>
+  /** `overSurface`: the user says the tool is over the surface, though it was not moved (DF1692). */
+  probeZ(plateThickness: number, overSurface?: true): Promise<void>
   /**
    * v0.5 RV1: the spindle on at `rpm` (Idle; in a jog a speed change) or off (`run.machine.spindle`,
    * docs/modes/run-machine.md#spindle-while-jogging-rv1); a refusal goes to the banner.
@@ -2697,8 +2698,12 @@ export function createRunStore(
       },
       spindle: async (on, rpm) =>
         void (await call('run.machine.spindle', on ? { on, rpm } : { on: false })),
-      probeZ: (plateThickness) =>
-        job('run.machine.probeZ', { plateThickness }, (probeJobId) => ({ probeJobId })),
+      probeZ: (plateThickness, overSurface) =>
+        job(
+          'run.machine.probeZ',
+          { plateThickness, ...(overSurface === undefined ? {} : { overSurface }) },
+          (probeJobId) => ({ probeJobId }),
+        ),
       async moveTo(moves, opts = {}) {
         if (
           !guardAllows(

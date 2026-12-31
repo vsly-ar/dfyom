@@ -199,10 +199,10 @@ Z10
 (Drilling 1)
 (Tool change to T2: spindle off, retract)
 M5
-X50 Y30
+X19 Y30
 G53 G0 Z-1
 (Z0 for tool 2: Facing 1 floor, 0.50 below the stock top)
-(Touch off Z here, X50 Y30: set Z0 on that surface)
+(Touch off Z here, X19 Y30: set Z0 on that surface)
 (Stickout 31 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 2: Drill 6, 6 mm drill, stickout 31 mm)
@@ -241,10 +241,10 @@ Z10.5
 (Drilling 2)
 (Tool change to T3: spindle off, retract)
 M5
-X50 Y30
+X19 Y30
 G53 G0 Z-1
 (Z0 for tool 3: Facing 1 floor, 0.50 below the stock top)
-(Touch off Z here, X50 Y30: set Z0 on that surface)
+(Touch off Z here, X19 Y30: set Z0 on that surface)
 (Stickout 26 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 3: Flat 4, 4 mm flat, stickout 26 mm)
@@ -339,10 +339,10 @@ G0 Z10.5
 (Pocket 1)
 (Tool change to T4: spindle off, retract)
 M5
-X50 Y30
+X19 Y30
 G53 G0 Z-1
 (Z0 for tool 4: Facing 1 floor, 0.50 below the stock top)
-(Touch off Z here, X50 Y30: set Z0 on that surface)
+(Touch off Z here, X19 Y30: set Z0 on that surface)
 (Stickout 26 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 4: Bull 6, 6 mm bull nose, stickout 26 mm)

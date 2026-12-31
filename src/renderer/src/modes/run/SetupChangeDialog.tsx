@@ -431,7 +431,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                 hint={false}
                 inline
                 {...(top === undefined ? {} : { surface: topPlaceText(top, undefined) })}
-                onProbe={(t) => void a.probeZ(t)}
+                onProbe={(t, over) => void a.probeZ(t, over)}
               />
             </div>
             {/* DF227 SM6: in a simulation, the stock turned for this setup and its zero */}

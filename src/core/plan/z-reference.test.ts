@@ -99,13 +99,58 @@ describe('default rule (docs/modes/z-reference.md#default-rule)', () => {
       ['facing1.floor', 'facing', -0.5],
       ['facing1.floor', 'facing', -0.5],
     ])
-    // run 2: nothing cut in the faced top yet: the middle of the face
-    expect(r[1]!.zRef!.at).toEqual([50, 30])
+    // run 2: nothing cut in the faced top yet, but its own pocket is to come in the middle (DF1692)
+    expect(r[1]!.zRef!.at).toEqual([21, 21])
     expect(r[1]!.zRef!.label).toBe('Facing 1 floor')
     // run 3: the pocket is in the middle; the spot moves to the widest uncut area, nearest the zero
     expect(r[2]!.zRef!.at).toEqual([21, 21])
     expect(r[2]!.candidates.map((c) => c.surface)).toEqual(['facing1.floor', 'pocket1.floor'])
     expect(zFindings(s, planId)).toEqual([])
+  })
+
+  it('a floor spot is clear of every cut of the plan, a later setup too (DF1692)', async () => {
+    const { s, planId } = await faced()
+    const facing = opId(s, planId, 0)
+    const last = () => refs(s, planId)[2]!
+    expect(last().floor).toEqual({ planOperationId: facing, clear: true })
+    expect(refs(s, planId)[0]!.floor).toBeUndefined()
+    // from below in a second setup, through the place
+    const { partId } = s
+    const hole = { center: ['21', '21'], diameter: '12', bottom: 'flat', depth: '19.8' }
+    await s.run('design.drilling.add', { partId, on: 'stock.bottom', ...hole })
+    await s.run('project.apply', {})
+    await s.run('plan.rebuild', { planId })
+    expect(s.plan(planId).setups).toHaveLength(2)
+    const top = s.plan(planId).setups.find((q) => q.operations.some((o) => o.id === facing))!
+    await s.run('plan.setup.move', { planId, setupId: top.id, toIndex: 0 })
+    expect(opId(s, planId, 0)).toBe(facing)
+    const [x, y] = last().zRef!.at
+    expect(last().floor).toEqual({ planOperationId: facing, clear: true })
+    // (its mirror from below: whichever way it is turned, 6 mm of hole and the clearance away)
+    for (const at of [
+      [21, 21],
+      [21, 39],
+    ])
+      if (x !== 21 || y !== 21) expect(Math.hypot(x - at[0]!, y - at[1]!)).toBeGreaterThan(9)
+    // the user's own spot is judged too: over the pocket's edge there is no room
+    const planOperationId = opId(s, planId, 2)
+    await s.run('plan.operation.update', { planId, planOperationId, zRef: { at: ['50', '30'] } })
+    expect(last().floor?.clear).toBe(false)
+  })
+
+  it('a floor that is faced deeper later has no spot clear of the plan (DF1692)', async () => {
+    const { s, planId } = await faced()
+    await s.run('design.facing.add', { partId: s.partId, depth: '1' })
+    await s.run('project.apply', {})
+    await s.run('plan.rebuild', { planId })
+    const { operations } = s.plan(planId).setups[0]!
+    const deeper = operations.find((o) => o.designOperationIds[0] === 'facing2')!.id
+    const toIndex = operations.length - 1
+    await s.run('plan.operation.move', { planId, planOperationId: deeper, toIndex })
+    const facing = opId(s, planId, 0)
+    const on = refs(s, planId).filter((r) => r.zRef?.surface === 'facing1.floor')
+    expect(on.length).toBeGreaterThan(0)
+    for (const r of on) expect(r.floor).toEqual({ planOperationId: facing, clear: false })
   })
 
   it("outlines the reference's flat patch and spot area for the viewport, in the WCS", async () => {
@@ -210,7 +255,7 @@ describe('stored choice (plan.operation.update zRef)', () => {
         severity: 'error',
         rule: 'notYetCut',
         planOperationId: opId(s, planId, 1),
-        params: expect.objectContaining({ fixSurface: 'facing1.floor', fixAt: '50,30' }),
+        params: expect.objectContaining({ fixSurface: 'facing1.floor', fixAt: '21,21' }),
       }),
     ])
     // the error blocks the export
@@ -279,11 +324,11 @@ describe('export (docs/modes/z-reference.md#exported-gcode)', () => {
     // the fixture machine has a manual spindle: the stop comment stays next to the marker
     expect(lines.slice(marker - 7, marker + 6)).toEqual([
       'M5',
-      'X50 Y30',
+      'X21 Y21',
       // DF169: up to the machine's tool-change height after the spot (docs/architecture/grbl.md)
       'G53 G0 Z-1',
       '(Z0 for tool 2: Facing 1 floor, 0.50 below the stock top)',
-      '(Touch off Z here, X50 Y30: set Z0 on that surface)',
+      '(Touch off Z here, X21 Y21: set Z0 on that surface)',
       // DF996: the pause names the surface, so the stickout has its own line (DF945)
       '(Stickout 26 mm)',
       '(Stop the spindle)',

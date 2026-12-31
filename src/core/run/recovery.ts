@@ -790,7 +790,12 @@ function shiftLineMap(
       ...wait,
       ...program.toolChanges
         .filter((c) => c.line >= from && c.line <= end)
-        .map((c) => ({ ...c, line: c.line + offset })),
+        .map(({ floorLine, ...c }) => ({
+          ...c,
+          line: c.line + offset,
+          // DF1692: only a floor this start cuts whole
+          ...(floorLine === undefined || floorLine < from ? {} : { floorLine: floorLine + offset }),
+        })),
     ]
   }
   return out

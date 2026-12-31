@@ -123,7 +123,7 @@ function OverlayBody({
           units={units}
           busy={pending.includes('run.machine.probeZ')}
           hint={false}
-          onProbe={(t) => void a.probeZ(t)}
+          onProbe={(t, over) => void a.probeZ(t, over)}
         />
         {gates.workZero === null ? null : (
           <span id={zeroWhyId} hidden>

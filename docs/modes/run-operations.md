@@ -65,10 +65,23 @@ Status: **built** (2026-12-30). A practice run on the virtual machine, or a file
 #### Where a wait names a spot
 
 - **Named:** only in a run whose own start said "New piece" and which cuts the plan's first setup from its beginning, with nothing marked as cut (`namesSpots` in `src/core/run/job.ts`, `JobAbout.spots`). It lasts from the start until the run ends, on that connection, as long as the X/Y zero stands where the run's first cutting move had it. A zero set before that move is the run's own; a feed move that may have started counts as a cut. There the wait names the plan's spot, "uncut" where it is.
-- **In every other run no spot is named:** Same, cut, piece not said, a start past the beginning, a resume, after a crash or a lost link, a second setup, a file, an air pass, no record. The wait says "find a spot that is still uncut", or the floor it is on, and no field or text has coordinates (`waitNow` in `run/host/client.ts`, the one way out, and `withoutSpot`). No record, ledger or journal is asked. Why: four versions that worked the spot out from what earlier runs had cut each named one that was gone.
+- **In every other run no spot on the stock top is named:** Same, cut, piece not said, a start past the beginning, a resume, after a crash or a lost link, a second setup, a file, an air pass, no record. The wait says "find a spot that is still uncut", or the floor it is on, and no field or text has coordinates (`waitNow` in `run/host/client.ts`, the one way out, and `withoutSpot`). No record, ledger or journal is asked. Why: four versions that worked the spot out from what earlier runs had cut each named one that was gone.
 - **The program goes with it.** What is streamed outside such a run says "Touch off Z where the stock top is still uncut, or keep Z0" and "zero Z on uncut stock top", and the tool does not move to the spot before the wait: it goes where it goes when the plan has no free place (`withoutSpots` in `run/grbl/sender.ts`, put in by the client as it hands the program to the machine host). It changes line for line, so stop lines, resume points and the record's program hash count in the exported lines. Once the zero is moved after a cut, the lines not sent yet change the same way.
 - **An exported file** keeps the plan's spot, "if uncut": it cannot know its piece. Run streams it as it is from its first line; started past it, it names no spot and goes to none.
 - **A lead-in** repeats the surface, never the spot, and windows before a start name none.
+
+#### A floor the run has cut
+
+- **Why:** a floor that this very run has cut is known, whichever piece was said. Without its spot the tool waits over its last cut: after a facing and a 1 mm pocket, Probe Z there set Z0 on the pocket's floor, 0.5 mm below the faced floor, and the next tool would have cut that much too deep.
+- **Named and driven to** in any run (`JobAbout.floors`) when all of these hold:
+  - the operation that cuts the floor, with all its passes, runs in this program from its first line on before the wait (`ProgramToolChange.floorLine`; a start inside or after it drops it);
+  - the X/Y zero was not set elsewhere since the run's first cut, or since the start when an earlier run cut this piece (`SenderProgram.zeroKept`);
+  - the spot is clear of every cut the plan has in any setup, later ones too ([how it is chosen](z-reference.md#a-floor-clear-of-the-whole-plan-df1692)).
+- **Not named** when the piece is known to have other cuts: the plan was changed since it was cut, its zero was moved, or something else ran since (`hasOtherCuts` in `run/job.ts`). Its record keeps that until a new piece (`otherCuts`). Nor in an air pass, which cuts no floor. Cuts that no record of this plan has (another plan's, by hand) are not known, so they don't prevent it.
+
+#### A wait over the last cut
+
+Where no spot is known, the tool stays over what it cut last (`ToolChangeInfo.away`). The tool-change window then has a card "Jog over …", and Probe Z asks before it goes down. For agents `run.machine.probeZ` is refused without `overSurface`. It ends once the tool is moved 1 mm or more in X/Y, by whatever. It also counts at the first wait of a run, while the tool is where a stopped run left it.
 
 #### What counts with "Same"
 
@@ -97,7 +110,7 @@ Status: **built** (2026-12-30). A practice run on the virtual machine, or a file
   - `plan.warning.list` returns the planned place of a Z reference: the plan's, not one of the clamped piece.
   - A zero moved and moved back by another program, or while DFYOM is closed, is not noticed.
   - An operation marked as already cut by hand that no record has: its mark says what is gone, as the plan has it now ([cut-state.md](cut-state.md#hand-marks-keep-no-as-cut-geometry-c4-follow-up)).
-- **Tests:** `commands.spots.test.ts` (every kind of start, piece, zero and history in one table), `commands.cut-since.test.ts`, `commands.moved-zero.test.ts`, `src/main/persistence/cut-ledger.test.ts`.
+- **Tests:** `commands.floor.test.ts` (floors, with the Z0 a probe gives where the tool waits), `commands.spots.test.ts` (every kind of start, piece, zero and history in one table), `commands.cut-since.test.ts`, `commands.moved-zero.test.ts`, `src/main/persistence/cut-ledger.test.ts`.
 
 ### Operation status
 

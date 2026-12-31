@@ -94,9 +94,13 @@ export const SenderProgramSchema = z.object({
         place: TouchOffPlaceSchema.exactOptional(),
         /** DF1552: the level of its Z0 surface (mm, < 0). */
         level: Num.exactOptional(),
+        /** DF1692: where the floor its spot is on starts to be cut. */
+        floorLine: z.number().int().min(1).exactOptional(),
       }),
     )
     .exactOptional(),
+  /** DF1692: its spots hold only at the X/Y zero it starts at. */
+  zeroKept: z.literal(true).exactOptional(),
 })
 
 /** The program as the host gets it. */
@@ -133,6 +137,10 @@ export const ToolChangeSchema = z.object({
   raisedTo: Num.exactOptional(),
   /** DF978: where to touch off on the stock top, when the plan knows it. */
   place: TouchOffPlaceSchema.exactOptional(),
+  /** DF1692: its spot is on a floor this run has cut whole. */
+  floor: z.literal(true).exactOptional(),
+  /** DF1692: the tool waits over its last cut, not over the surface: no spot is known. */
+  away: z.literal(true).exactOptional(),
 })
 
 /**

@@ -5484,10 +5484,10 @@ Z10
 (Pocket 2)
 (Tool change to T2: spindle off, retract)
 M5
-X235 Y20
+X243 Y12
 G53 G0 Z-1
 (Z0 for tool 2: Facing 1 floor, 1.00 below the stock top)
-(Touch off Z here, X235 Y20: set Z0 on that surface)
+(Touch off Z here, X243 Y12: set Z0 on that surface)
 (Stickout 26 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 2: Flat 6, 6 mm flat, stickout 26 mm)
@@ -5656,10 +5656,10 @@ Z11
 (Profile 1)
 (Tool change to T1: spindle off, retract)
 M5
-X235 Y20
+X243 Y12
 G53 G0 Z-1
 (Z0 for tool 1: Facing 1 floor, 1.00 below the stock top)
-(Touch off Z here, X235 Y20: set Z0 on that surface)
+(Touch off Z here, X243 Y12: set Z0 on that surface)
 (Stickout 51 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 1: Flat 12, 12 mm flat, stickout 51 mm)

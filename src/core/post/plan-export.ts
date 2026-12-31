@@ -1170,10 +1170,20 @@ async function exportedPlan(
     const place = places.run(stepOf(i), stepOf(end), z.blocked === true ? undefined : z.at)
     return place === undefined ? {} : { place }
   }
+  // DF1692: where the operation that cuts a floor starts, when all of it runs before operation `i`
+  const floorFrom = (planOperationId: string, i: number): number | undefined => {
+    const own = units.sections.flatMap((s, k) => (s.planOperationId === planOperationId ? [k] : []))
+    const at = own.map((k) => program.indexOf(k))
+    return at.length > 0 && at.every((k) => k >= (exportedFrom ?? 0) && k < i)
+      ? Math.min(...at)
+      : undefined
+  }
   // DF996: the pause names the stock top beside a faced surface
   const pauseZRef = (i: number): Pick<ExportOperation, 'zRef' | 'onPlane'> => {
     const run = zRefs.get(inProgram[i]!.planOperationId)
-    const { zRef } = programZRef(run?.zRef)
+    const { zRef: bare } = programZRef(run?.zRef)
+    const from = run?.floor?.clear === true ? floorFrom(run.floor.planOperationId, i) : undefined
+    const zRef = bare === undefined || from === undefined ? bare : { ...bare, floorFrom: from }
     if (zRef === undefined) return run?.onPlane === undefined ? {} : { onPlane: { ...run.onPlane } }
     const stockTop = zRef.top && startsRun(i) ? places?.pause(stepOf(i), zRef.at) : undefined
     return { zRef: stockTop === undefined ? zRef : { ...zRef, stockTop } }

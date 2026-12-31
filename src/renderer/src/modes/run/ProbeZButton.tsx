@@ -13,7 +13,7 @@
 // docs/modes/run-probing.md#a-touch-before-each-probe-z-df168, #probing-tab-without-the-probe-input-df244
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
-import { runMessages, runTips } from '../../messages/run'
+import { overTop, runMessages, runTips } from '../../messages/run'
 import {
   Button,
   Checkbox,
@@ -26,7 +26,7 @@ import {
   useInfoSlotHost,
 } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
-import { formatLength } from './machine-state'
+import { formatLength, surfaceName, topPlace } from './machine-state'
 import { plateThickness } from './plan-info'
 import { NO_PLAN, useRun, useRunStore } from './run-store'
 import { useRetractAsk, useVirtualTouch } from './ProbeInput'
@@ -69,7 +69,8 @@ export function ProbeZButton({
   reasonId: string
   units: UnitSystem
   busy?: boolean
-  onProbe: (thickness: number) => void
+  /** `overSurface`: asked and answered, for the tool still stands over its last cut (DF1692). */
+  onProbe: (thickness: number, overSurface?: true) => void
   /** The line naming the plate under the button. */
   hint?: boolean
   /** DF69: the surface the plate goes on (a tool run's Z reference); absent = the stock. */
@@ -82,6 +83,7 @@ export function ProbeZButton({
   // confirmation), shell/app-hotkeys.ts
   const hotkey = useHotkey('probeZ')
   const startKey = useHotkey('probeStart')
+  const over = useOverCut()
   if (thickness === undefined) return null
   if (inline)
     return (
@@ -95,6 +97,7 @@ export function ProbeZButton({
         onProbe={onProbe}
         retractAsk={retractAsk}
         hotkey={startKey}
+        over={over}
         {...(touch === undefined ? {} : { shared: touch })}
       />
     )
@@ -144,12 +147,27 @@ export function ProbeZButton({
           surface={surface}
           retractAsk={retractAsk}
           hotkey={startKey}
+          over={over}
           onClose={() => setOpen(false)}
-          onProbe={() => onProbe(thickness)}
+          onProbe={() => (over === undefined ? onProbe(thickness) : onProbe(thickness, true))}
         />
       ) : null}
     </>
   )
+}
+
+/**
+ * DF1692: at a tool change whose tool still stands over its last cut, the surface it should be over;
+ * undefined: nothing to ask.
+ */
+function useOverCut(): string | undefined {
+  return useRun((s) => {
+    const tc = s.status.job?.phase === 'toolChange' ? s.status.job.toolChange : undefined
+    if (tc?.away !== true) return undefined
+    return tc.surface === undefined
+      ? overTop(tc.place === undefined ? undefined : topPlace(tc.place, 'mm'))
+      : surfaceName(tc.surface)
+  })
 }
 
 /** The touch since the dialog opened: none, touching, then open (Probe enabled). */
@@ -223,9 +241,12 @@ function ProbeZConfirm({
   surface,
   retractAsk,
   hotkey,
+  over,
   onClose,
   onProbe,
 }: {
+  /** DF1692: the surface the tool is probably not over. */
+  over: string | undefined
   /** DF1518: the key that probes. */
   hotkey: HotkeyMarks
   plate: string
@@ -241,8 +262,8 @@ function ProbeZConfirm({
     <ConfirmDialog
       open
       onOpenChange={(o) => (o ? undefined : onClose())}
-      title={m.confirmTitle}
-      description={m.confirmDescription(plate, surface)}
+      title={over === undefined ? m.confirmTitle : m.overCut.title}
+      description={`${over === undefined ? '' : `${m.overCut.description(over)} `}${m.confirmDescription(plate, surface)}`}
       confirmLabel={m.confirm}
       confirmDisabled={fresh !== 'seen' || touching || !retractOk(retract)}
       confirmDescribedBy={lineId}
@@ -360,7 +381,10 @@ function InlineProbeZ({
   retractAsk,
   shared,
   hotkey,
+  over,
 }: {
+  /** DF1692: the surface the tool is probably not over: asked before it goes down. */
+  over: string | undefined
   /** DF1518: the key that probes. */
   hotkey: HotkeyMarks
   thickness: number
@@ -369,7 +393,8 @@ function InlineProbeZ({
   gate: string | null
   reasonId: string
   busy: boolean
-  onProbe: (thickness: number) => void
+  /** `overSurface`: asked and answered, for the tool still stands over its last cut (DF1692). */
+  onProbe: (thickness: number, overSurface?: true) => void
   /** Hardening DF172: the machine has a 3D probe on the carriage (its own touch group asks). */
   retractAsk: boolean
   /** DF172 TS2: the touch group shown above (shared); absent: its own. */
@@ -381,6 +406,12 @@ function InlineProbeZ({
   const plate = `${formatLength(thickness, units)} ${runMessages.dro.units[units]}`
   // DF244: the touch since the dialog opened is the probe check (no session check besides)
   const ready = touch.ready
+  const [asking, setAsking] = useState(false)
+  const probe = (overSurface?: true) => {
+    touch.reset()
+    if (overSurface === undefined) onProbe(thickness)
+    else onProbe(thickness, overSurface)
+  }
   const disabled = gate !== null || !ready || busy || probing
   const why = gate !== null ? reasonId : !ready ? touch.lineId : undefined
   return (
@@ -404,15 +435,23 @@ function InlineProbeZ({
             disabled={disabled}
             {...(why === undefined ? {} : { 'aria-describedby': why })}
             {...hotkey.attrs}
-            onClick={() => {
-              touch.reset()
-              onProbe(thickness)
-            }}
+            onClick={() => (over === undefined ? probe() : setAsking(true))}
           >
             {m.button}
           </Button>
         </Tooltip>
       </div>
+      {asking && over !== undefined ? (
+        <ConfirmDialog
+          open
+          onOpenChange={setAsking}
+          title={m.overCut.title}
+          description={m.overCut.description(over)}
+          confirmLabel={m.overCut.confirm}
+          confirmDisabled={disabled}
+          onConfirm={() => probe(true)}
+        />
+      ) : null}
     </>
   )
 }

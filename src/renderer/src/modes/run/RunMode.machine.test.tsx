@@ -720,6 +720,39 @@ describe('Run mode', () => {
     expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
   })
 
+  // DF1692: docs/modes/run-operations.md#a-wait-over-the-last-cut
+  it('over the last cut: the wait says where to jog, and Probe Z asks first', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    const toolChange = { n: 2, name: 'Drill 6', surface: 'Facing 1 floor', level: -1 }
+    const waitsThere = (away: object) =>
+      t.machine.push({
+        state: 'Idle',
+        ...t.machine.job('toolChange', { toolChange: { ...toolChange, ...away } }),
+      })
+    waitsThere({ away: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    const steps = within(dialog).getByRole('list', { name: 'Steps' })
+    expect(steps).toHaveTextContent('Jog over Facing 1 floor · the tool is over its last cut')
+    touchProbe(t)
+    const probe = within(dialog).getByRole('button', { name: 'Probe Z' })
+    await t.user.click(probe)
+    const asks = await screen.findByRole('alertdialog', { name: 'Probe Z over the last cut?' })
+    expect(asks).toHaveTextContent('it is probably not over Facing 1 floor')
+    expect(t.callsOf('run.machine.probeZ')).toEqual([])
+    await t.user.click(within(asks).getByRole('button', { name: 'Cancel' }))
+    await t.user.click(probe)
+    await t.user.click(await screen.findByRole('button', { name: 'It is over it: probe' }))
+    expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10, overSurface: true }])
+    // jogged there: nothing to ask
+    waitsThere({})
+    expect(steps).not.toHaveTextContent('Jog over')
+    touchProbe(t)
+    await t.user.click(probe)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(t.callsOf('run.machine.probeZ').at(-1)).toEqual({ plateThickness: 10 })
+  })
+
   it('overrides in the navigator: ±10 %, reset, rapids; a changed value is explained (M6)', async () => {
     const t = await renderRun()
     await connectAndHome(t)

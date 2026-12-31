@@ -130,6 +130,11 @@ export const OperationRecordSchema = z.object({
    * cut lies not where the plan's coordinates say. Until a new piece.
    */
   zeroMoved: z.literal(true).exactOptional(),
+  /**
+   * DF1692: this piece has cuts besides the plan's as it is now: from before the plan was changed, at
+   * another X/Y zero, or of something else. Until a new piece.
+   */
+  otherCuts: z.literal(true).exactOptional(),
   /** DF691: the jobs ran on a real machine (a record of the virtual one proves nothing there). */
   real: z.literal(true).exactOptional(),
 })
@@ -357,6 +362,7 @@ export function startRecord(
     key,
     jobId,
     ...(moved ? { zeroMoved: true as const } : {}),
+    ...(cuts?.otherCuts === true ? { otherCuts: true as const } : {}),
     ...(hash === undefined ? {} : { programHash: hash }),
     operations: operations.sort(byIndex),
     ...(cuts?.plan === undefined ? {} : { plan: cuts.plan }),
@@ -409,6 +415,8 @@ export interface StartCuts {
   readonly zeroAt?: readonly [number, number]
   /** DF1692: `OperationRecord.zeroMoved` of the record it goes on with. */
   readonly zeroMoved?: true
+  /** DF1692: see `OperationRecord.otherCuts`. */
+  readonly otherCuts?: true
   readonly real: boolean
 }
 

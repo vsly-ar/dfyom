@@ -231,6 +231,10 @@ export const unevenText = ({ off, over }: NonNullable<TopPlace['raw']>): string 
 const FIND = 'find a spot that is still uncut'
 
 /** What to know of the stock top besides its spot (DF978, DF1132, DF1692). */
+/** DF1692: where to jog for touching off, when no spot is named. */
+export const overTop = (top: TopPlace | undefined): string =>
+  top?.find === true && top.blocked !== true ? 'the uncut stock top' : topName(top)
+
 const topNotes = (top: TopPlace): string[] => [
   ...(top.blocked === true
     ? ['no spot clear of the workholding', ...(top.find === true ? ['must still be uncut'] : [])]
@@ -992,6 +996,13 @@ export const runMessages = {
     confirmDescription: (thickness: string, surface?: string) =>
       `Put the touch plate on ${surface ?? 'the stock'} under the bit and the clip on the bit. The spindle must be off. The bit moves down from where it is until it touches the plate (homed: at most to the bottom of the Z travel), backs off and touches it again slowly. Plate thickness: ${thickness}.`,
     confirm: 'Probe',
+    /** DF1692: the tool waits over its last cut, not over the surface (`ToolChangeInfo.away`). */
+    overCut: {
+      title: 'Probe Z over the last cut?',
+      description: (surface: string) =>
+        `The tool was not moved since its last cut, so it is probably not over ${surface}. Z0 then comes out lower, and the next tool cuts that much too deep. Jog it there first.`,
+      confirm: 'It is over it: probe',
+    },
     /** v0.5 RV3: Test probe (docs/modes/run-probing.md#test-probe-rv3). */
     input: (touching: boolean) =>
       touching
@@ -3285,6 +3296,8 @@ export const runMessages = {
       air = false,
       /** DF978: the place on the stock top, as the plan knows it (with no `surface`). */
       top?: TopPlace,
+      /** DF1692: the tool still stands over its last cut, and no spot is known to move to. */
+      away = false,
     ): StepCard[] => [
       ...(setter?.mode === 'measure'
         ? [
@@ -3305,6 +3318,15 @@ export const runMessages = {
           ]
         : []),
       changeTo(name),
+      ...(away && setter?.mode !== 'rezero'
+        ? [
+            {
+              bold: `Jog over ${surface ?? overTop(top)}`,
+              rest: ' · the tool is over its last cut',
+              info: 'No spot is known for certain on this piece, so the program did not move the tool to one. Touched off where it stands, Z0 is the floor of that cut, or whatever else lies there.',
+            },
+          ]
+        : []),
       setter?.mode === 'rezero'
         ? {
             bold: 'Re-zero the new tool on the tool setter',

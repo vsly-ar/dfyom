@@ -1566,7 +1566,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
                 units={units}
                 probing={pending.includes('run.machine.probeZ')}
                 onZero={(axes) => void a.setWorkZero(axes)}
-                onProbe={(t) => void a.probeZ(t)}
+                onProbe={(t, over) => void a.probeZ(t, over)}
               />
               {/* a probe that missed: the alarm and its unlock right here (the navigator is behind) */}
               {inAlarm(status) ? (
@@ -1619,6 +1619,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
                 setterCard,
                 air,
                 tc.place === undefined ? undefined : topPlace(tc.place, units),
+                tc.away === true,
               )
               .map((c) =>
                 c.tool === true ? { ...c, extra: <ToolFacts tc={tc} units={units} /> } : c,
@@ -1733,7 +1734,7 @@ function ChangeZero({
   units: UnitSystem
   probing: boolean
   onZero: (axes: readonly ('x' | 'y' | 'z')[]) => void
-  onProbe: (thickness: number) => void
+  onProbe: (thickness: number, overSurface?: true) => void
 }): React.JSX.Element {
   const setter = useToolSetter(doc)
   // hardening DF172: with a 3D probe on the carriage the shared touch asks it retracted

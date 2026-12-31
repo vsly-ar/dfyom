@@ -1547,12 +1547,24 @@ export const runMachineProbeZ = defineCommand({
       .max(100)
       .optional()
       .describe(`mm lift after contact, default ${PROBE_DEFAULTS.retract}`),
+    overSurface: z
+      .literal(true)
+      .optional()
+      .describe('at a tool change with toolChange.away: the tool is over the touch-off surface'),
   }),
   result: z.object({
     workZero: Vec3Schema.describe('New G54, MPos mm'),
     contact: Vec3Schema.describe('Contact, MPos mm'),
   }),
   async run(_doc, args, ctx) {
+    // DF1692: straight down there is the floor of the last cut
+    const wait = ctx.services.machine?.status().job?.toolChange
+    if (wait?.away === true && args.overSurface !== true)
+      return fail(
+        'run.state',
+        `the tool waits over its last cut: jog it over ${wait.surface ?? 'the uncut stock top'} first (or overSurface true if it is there)`,
+        { where: 'run.machine.probeZ' },
+      )
     const r = await actStoppable(
       ctx,
       {

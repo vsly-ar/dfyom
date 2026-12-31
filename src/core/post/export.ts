@@ -777,6 +777,12 @@ export interface ProgramToolChange {
   readonly place?: TouchOffPlace
   /** DF1552: its Z0 surface's level (mm, setup frame, < 0); absent: the stock top, or not known. */
   readonly level?: number
+  /**
+   * DF1692: the spot it names is on a floor this program cuts whole from this line (1-based) on,
+   * clear of every cut of the plan: a run that starts there or before may name it
+   * (docs/modes/run-operations.md#a-floor-the-run-has-cut). Absent: none.
+   */
+  readonly floorLine?: number
 }
 
 /**
@@ -788,9 +794,12 @@ export function programToolChanges(
   e: Pick<ProgramExport, 'program' | 'lines' | 'lineBlocks'>,
 ): ProgramToolChange[] {
   const out: ProgramToolChange[] = []
+  const opOf = (k: number) => (k < 0 ? undefined : e.program.blocks[k]?.op)
   e.lineBlocks.forEach((k, i) => {
     const b = k < 0 ? undefined : e.program.blocks[k]
     if (b?.kind !== 'toolChange' || e.lineBlocks[i - 1] === k) return
+    const from = b.zRef?.at === undefined ? undefined : b.zRef.floorFrom
+    const floorLine = from === undefined ? 0 : 1 + e.lineBlocks.findIndex((x) => opOf(x) === from)
     out.push({
       line: i + 1,
       n: b.number,
@@ -799,6 +808,7 @@ export function programToolChanges(
       ...(b.tool.key === undefined ? {} : { key: b.tool.key }),
       ...(b.place === undefined ? {} : { place: b.place }),
       ...(b.zRef === undefined || b.zRef.top ? {} : { level: b.zRef.level }),
+      ...(floorLine === 0 ? {} : { floorLine }),
     })
   })
   return out

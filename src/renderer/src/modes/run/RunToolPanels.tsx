@@ -115,7 +115,7 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
           reasonId={ids.zero}
           units={units}
           busy={pending.includes('run.machine.probeZ')}
-          onProbe={(t) => void a.probeZ(t)}
+          onProbe={(t, over) => void a.probeZ(t, over)}
         />
         {plate === undefined ? (
           // DF228 RL4: a chip, the sentence behind its (i)

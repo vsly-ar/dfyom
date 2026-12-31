@@ -206,6 +206,11 @@ export interface SenderProgram {
    * program does not say which tool it needs.
    */
   readonly toolKey?: string
+  /**
+   * DF1692: the spots it has hold only at the X/Y zero it starts at: the piece was cut at that one
+   * before (`JobAbout.zeroKept`).
+   */
+  readonly zeroKept?: true
 }
 
 export type RunPhase =
@@ -250,6 +255,13 @@ export interface ToolChangeInfo {
    * absent = not known (an external file). Its spot is in `at` and `spot` too.
    */
   readonly place?: TouchOffPlace
+  /** DF1692: its spot is on a floor this run has cut whole (`ProgramToolChange.floorLine`). */
+  readonly floor?: true
+  /**
+   * DF1692: the tool waits over its last cut, not over the surface to touch off on: no spot is
+   * known, and it was not moved since (`waitNow`).
+   */
+  readonly away?: true
 }
 
 /** mm per program unit at line `i`: the last `G20`/`G21` before it (none = mm). */
@@ -324,8 +336,9 @@ export function withPlace(
   program: Pick<SenderProgram, 'lines' | 'toolChanges'>,
   i: number,
 ): ToolChangeInfo {
-  const { place, level } = program.toolChanges?.find((c) => c.line === i + 1) ?? {}
-  if (level !== undefined) return { ...tc, level }
+  const { place, level, floorLine } = program.toolChanges?.find((c) => c.line === i + 1) ?? {}
+  if (level !== undefined)
+    return { ...tc, level, ...(floorLine === undefined ? {} : { floor: true as const }) }
   if (place === undefined || tc.surface !== undefined) return tc
   const { at } = place
   const { at: _at, spot: _spot, ...bare } = tc
@@ -338,7 +351,7 @@ export function withPlace(
  * spot that is still uncut. Its surface and level stay.
  */
 export function withoutSpot(tc: ToolChangeInfo): ToolChangeInfo {
-  const { at, spot, place, ...bare } = tc
+  const { at, spot, place, floor: _, ...bare } = tc
   if (tc.surface !== undefined || (at === undefined && spot === undefined && place === undefined))
     return bare
   return { ...bare, place: noSpot(place ?? {}) }
@@ -384,31 +397,47 @@ const CHANGE_TO = '(Tool change to T'
  * `program` for a run that names no touch-off spot (DF1692): its waits say no place, and the tool
  * does not move to one before them; it goes where it goes when a plan has no free place. Line for
  * line, so that the lines are the exported program's still: a stop, a resume and the record count
- * in those. Doc: docs/modes/run-operations.md#where-a-wait-names-a-spot
+ * in those. `floors`: but for the spots on a floor that this run cuts first.
+ * Doc: docs/modes/run-operations.md#where-a-wait-names-a-spot
  */
-export function withoutSpots<P extends SenderProgram>(program: P): P {
+export function withoutSpots<P extends SenderProgram>(program: P, floors = false): P {
   const lines = [...program.lines]
+  const { toolChanges } = program
+  const keeps = new Set(
+    floors ? toolChanges?.flatMap((c) => (c.floorLine === undefined ? [] : [c.line - 1])) : [],
+  )
+  // the marker each line stands before
+  let marker = -1
+  const markerOf = (i: number): number => {
+    if (marker < i) {
+      marker = lines.findIndex((l, k) => k >= i && MARKER.test(l))
+      if (marker < 0) marker = lines.length
+    }
+    return marker
+  }
   lines.forEach((line, i) => {
-    if (line.startsWith('(Touch off Z here, '))
+    if (line.startsWith('(Touch off Z here, ') && !keeps.has(markerOf(i)))
       lines[i] = line.endsWith(' on that surface)') ? ON_SURFACE : FIND_UNCUT
     if (!MARKER.test(line) || !MARKER_PAUSE.test(lines[i + 1] ?? '')) return
     lines[i + 1] = lines[i + 1]!.replace('stock top if uncut', 'uncut stock top')
+    if (keeps.has(i)) return
     for (let k = i - 1; k >= 0 && !lines[k]!.startsWith(CHANGE_TO); k--) {
       // (after the pause every word is stated again: no later line counts on this one)
       if (SPOT_MOVE.test(lines[k]!)) lines[k] = STAY
       else if (!BEFORE_MARKER.test(lines[k]!)) break
     }
   })
-  const { toolChanges } = program
   return {
     ...program,
     lines,
     ...(toolChanges === undefined
       ? {}
       : {
-          toolChanges: toolChanges.map((c) =>
-            c.place === undefined ? c : { ...c, place: noSpot(c.place) },
-          ),
+          toolChanges: toolChanges.map(({ floorLine, ...c }) => ({
+            ...c,
+            ...(c.place === undefined ? {} : { place: noSpot(c.place) }),
+            ...(floors && floorLine !== undefined ? { floorLine } : {}),
+          })),
         }),
   }
 }
@@ -1131,14 +1160,15 @@ export class GrblSender {
   }
 
   /**
-   * DF1692: the X/Y zero was set elsewhere: once the run has cut, the waits still ahead name no spot
-   * and nothing moves to one (`withoutSpots`, line for line; what is sent stays as it was).
+   * DF1692: the X/Y zero was set elsewhere: once the run has cut, or when the piece was cut at the
+   * zero before (`zeroKept`), the waits still ahead name no spot and nothing moves to one (`withoutSpots`, line for line; what is sent stays as it was).
    */
   zeroMoved(): void {
     const run = this.run_
     if (run === undefined) return
     const cut = firstCutLine(run.program.lines)
-    if (cut !== undefined && run.next >= cut) run.program = withoutSpots(run.program)
+    if (run.program.zeroKept === true || (cut !== undefined && run.next >= cut))
+      run.program = withoutSpots(run.program)
   }
 
   /** DF234 LZ4: a test fire's feed moves begin or end at a head change. */

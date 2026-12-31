@@ -67,6 +67,11 @@ export interface ProgramZRef {
   /** The setup's up face (Z0 of the setup frame): no instruction lines, no first-tool pause. */
   readonly top: boolean
   /**
+   * DF1692: the first export operation of the one that cuts this floor, whole in this program
+   * before the tool change, when the spot is clear of every cut of the plan (`ToolRunZRef.floor`).
+   */
+  readonly floorFrom?: number
+  /**
    * DF996: on the up face beside a faced surface, which the pause must not be mistaken for:
    * `uncut` when nothing has cut the spot by then, `lower` how much lower the faced one is (mm).
    */
