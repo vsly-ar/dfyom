@@ -2773,8 +2773,17 @@ export class MachineClient implements MachineService {
   async disconnect(): AsyncAppResult<void> {
     // the user's own disconnect ends auto-reconnect and its state (DF129 RC4)
     this.cancelReconnect()
+    this.halts++
     const host = this.host
     if (host === undefined || this.conn === undefined) return Ok(undefined)
+    // DF1731: a start still being checked is stopped; a run that streams refuses this
+    const starting = this.starting
+    if (starting !== undefined) {
+      await this.controlJob(starting.jobId, 'stop')
+      await starting.over
+      // lost meanwhile: nothing left to close
+      if ((this.conn as unknown) === undefined) return Ok(undefined)
+    }
     if (this.job !== undefined)
       return fail('run.busy', `job ${this.job.jobId} is running`, { where: `${WHERE}.disconnect` })
     host.expectExit = true
@@ -2799,6 +2808,13 @@ export class MachineClient implements MachineService {
   }
 
   stopsAsked = 0
+
+  /** DF1731: what ended a start besides `stopsAsked`: an alarm, a reset, a connection gone. */
+  private halts = 0
+
+  get startStops(): number {
+    return this.stopsAsked + this.halts
+  }
 
   jogsLost = 0
 
@@ -2908,7 +2924,19 @@ export class MachineClient implements MachineService {
     this.takeEdits()
   }
 
-  async startJob(
+  /** DF1731: the start the host has not answered yet. */
+  private starting: { readonly jobId: string; readonly over: Promise<unknown> } | undefined
+
+  async startJob(...args: Parameters<MachineClient['startNow']>): AsyncAppResult<RunningJob> {
+    const answered = this.startNow(...args)
+    const starting = { jobId: args[0], over: answered.then(() => undefined) }
+    this.starting = starting
+    const r = await answered
+    if (this.starting === starting) this.starting = undefined
+    return r
+  }
+
+  private async startNow(
     jobId: string,
     program: SenderProgram,
     listener: JobListener,
@@ -3567,6 +3595,7 @@ export class MachineClient implements MachineService {
         return
       case 'event':
         if (m.kind === 'connectionLost') {
+          this.halts++
           // the host has dropped the connection: closed here too, and a fresh host next time
           this.log.warn({ ...m.data }, 'machine connection lost')
           this.recorder(this.job?.jobId)?.flag('connectionLost')
@@ -3595,6 +3624,8 @@ export class MachineClient implements MachineService {
           this.notify()
           return
         }
+        // (a reset of DFYOM's own was counted when it was asked for)
+        if (m.kind === 'alarm' || (m.kind === 'reset' && m.data['expected'] === false)) this.halts++
         // DF129: a restart DFYOM did not cause while a job streams ends it as interrupted
         if (m.kind === 'reset' && m.data['expected'] === false)
           this.recorder(this.job?.jobId)?.flag('controllerReset')
@@ -3611,6 +3642,7 @@ export class MachineClient implements MachineService {
 
   private onExit(host: Host, code: number | null): void {
     if (host !== this.host) return
+    this.halts++
     const e = hostExited(code)
     const lostRun =
       !host.expectExit &&

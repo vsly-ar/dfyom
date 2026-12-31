@@ -423,10 +423,10 @@ async function startTest(
   const reserved = m.reserve(ctx.jobId)
   if (reserved.isErr()) return reserved
   await pause.beforeStart()
-  if (ctx.signal.aborted) {
+  if (pause.stopped) {
     m.release(ctx.jobId)
     pause.started(false)
-    return fail('op.aborted', 'the laser test was aborted before it started', { where })
+    return fail('op.aborted', 'the laser test was stopped before it started', { where })
   }
   ctx.progress({ done: 0, total: program.lines.length, label: 'started' })
   const toolKey = status.toolInSpindle?.tool?.key

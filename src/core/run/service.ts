@@ -623,6 +623,12 @@ export interface MachineService {
    */
   readonly stopsAsked?: number
   /**
+   * DF1731: `stopsAsked` and what else ends a start still in preparation: alarms, controller resets
+   * and connections closed or lost. Optional: test fakes.
+   * Doc: docs/modes/run.md#stopped-before-its-first-line-df1731
+   */
+  readonly startStops?: number
+  /**
    * DF1660: how many jogs the controller did not confirm so far: a command that waited in the queue
    * meanwhile is dropped (`droppedByLostJog`). Optional: test fakes.
    */

@@ -1069,11 +1069,24 @@ export class RunPause {
   /** The program may have reached the machine. */
   private begun = false
   private settleStart: () => void = () => {}
+  private readonly stops: number | undefined
 
   constructor(
     private readonly m: () => MachineService | undefined,
     private readonly ctx: JobContext,
-  ) {}
+  ) {
+    this.stops = ctx.startStops ?? m()?.startStops
+  }
+
+  /**
+   * Whether the start was stopped since it was asked for (DF1731): the job aborted, or a Reset, a
+   * jog cancel, a feed hold, an alarm or a lost or closed connection. Asked right after
+   * `beforeStart`, with nothing awaited from there to `startJob`: the host watches from then on.
+   * Doc: docs/modes/run.md#stopped-before-its-first-line-df1731
+   */
+  get stopped(): boolean {
+    return this.ctx.signal.aborted || this.m()?.startStops !== this.stops
+  }
 
   register(): () => void {
     return this.ctx.onPause({ hold: () => this.hold(), resume: () => this.resume() })
@@ -1089,13 +1102,25 @@ export class RunPause {
       await Promise.race([this.gate.wait, aborted(this.ctx.signal)])
     this.stage = 'starting'
     this.startSettled = new Promise((resolve) => (this.settleStart = resolve))
+    this.ctx.signal.addEventListener('abort', this.abortStart, { once: true })
+  }
+
+  /**
+   * A Stop while the host still checks the start goes to it at once (DF1731): it then refuses the
+   * start. From the answer on `bindJobAbort` passes it on.
+   */
+  private readonly abortStart = (): void => {
+    if (this.stage === 'starting') void this.m()?.controlJob(this.ctx.jobId, 'stop')
   }
 
   /** The start settled: streaming, or over when it failed (`error`: the host's answer). */
   started(ok: boolean, error?: AppError): void {
+    this.ctx.signal.removeEventListener('abort', this.abortStart)
     this.stage = ok ? 'streaming' : 'over'
-    // the host refuses with `run.*` before its first line; after another failure nobody knows
-    this.begun = ok || (error !== undefined && !error.code.startsWith('run.'))
+    // the host refuses with `run.*`, or says it was stopped, before its first line; after another
+    // failure nobody knows
+    this.begun =
+      ok || (error !== undefined && !error.code.startsWith('run.') && error.code !== 'op.aborted')
     this.settleStart()
   }
 
@@ -1105,6 +1130,7 @@ export class RunPause {
   }
 
   over(): void {
+    this.ctx.signal.removeEventListener('abort', this.abortStart)
     this.stage = 'over'
     this.settleStart()
   }
@@ -2302,9 +2328,9 @@ async function checkAndStart(
   ]
   // a pause before the stream parks the job here, before anything moves (DF82)
   await pause.beforeStart()
-  if (ctx.signal.aborted) {
+  if (pause.stopped) {
     pause.started(false)
-    return fail('op.aborted', 'the run was aborted before it started', { where })
+    return fail('op.aborted', 'the run was stopped before it started', { where })
   }
   // commands ran while the program was made, and while the start was paused
   const what = changed()
@@ -3261,9 +3287,9 @@ async function startFile(
   const where = 'run.job.start'
   // a pause before the stream parks the job here, before anything moves (DF82)
   await pause.beforeStart()
-  if (ctx.signal.aborted) {
+  if (pause.stopped) {
     pause.started(false)
-    return fail('op.aborted', 'the run was aborted before it started', { where })
+    return fail('op.aborted', 'the run was stopped before it started', { where })
   }
   const prefix = about.airPass === undefined ? '' : 'Air pass · '
   ctx.progress({ done: 0, total: program.lines.length, label: `${prefix}started` })

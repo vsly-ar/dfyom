@@ -577,11 +577,12 @@ class ProjectDispatcher implements Dispatcher {
       )
     // 3. Enqueue (FIFO; a failing step never breaks the chain)
     const jogsLost = this.services.machine?.jogsLost
+    const startStops = this.services.machine?.startStops
     const run = this.tail.then(() => {
       // DF1660: asked before the operator could know that a jog was lost
       if (def.machine && this.services.machine?.jogsLost !== jogsLost && droppedByLostJog(name))
         return this.logged(name, args, source, Err(jogUnconfirmed('dispatch')))
-      return this.execute(def, args, source, opts)
+      return this.execute(def, args, source, opts, startStops)
     })
     this.tail = run.then(
       () => undefined,
@@ -595,6 +596,7 @@ class ProjectDispatcher implements Dispatcher {
     args: unknown,
     source: Source,
     opts: DispatchOptions,
+    startStops?: number,
   ): AsyncAppResult<CommandOutcome> {
     // 4. Revision check
     const stale = this.checkRevision(def, source, opts)
@@ -626,6 +628,7 @@ class ProjectDispatcher implements Dispatcher {
     const ctx: CommandContext = {
       ...this.context(source),
       ...(opts.jogLease === undefined ? {} : { jogLease: opts.jogLease }),
+      ...(startStops === undefined ? {} : { startStops }),
     }
     switch (def.kind) {
       case 'document': {

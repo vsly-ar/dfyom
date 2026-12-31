@@ -176,6 +176,8 @@ export interface CommandContext {
   readonly services: Services
   /** `DispatchOptions.jogLease` (DF1514): the lease a window's held jog goes under. */
   readonly jogLease?: string
+  /** `MachineService.startStops` when the command was asked for, before it waited (DF1731). */
+  readonly startStops?: number
 }
 
 /** Progress of a job; `total` unknown for indeterminate work. */

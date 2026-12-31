@@ -691,6 +691,14 @@ Checked by `run.job.start` (main) and again by the host at `jobStart` ([run-v0.1
 3. Idle, homed in this connection (not after an unexpected controller reset: M2; not while the position is unverified after [Unlock and back off](run-machine.md#unlock-and-back-off-df143), rule `positionUnverified`, DF143), the work zero re-read (`$#`) and unchanged since the check, the soft-limit check passed (existing; covered on the serial path in M2).
 4. The connection is reserved for the job from its checks to its stream (existing).
 
+#### Stopped before its first line (DF1731)
+
+A start prepares its program and is checked before its first line goes out: under a second for a small plan, longer for a long file. Whatever stops the machine in that time stops the start too, wherever it is: Stop (`job.abort`), Reset, a jog cancel, a feed hold, an alarm, a restart of the controller, a connection closed or lost. An alarm unlocked, or a connection opened again, meanwhile does not bring it back.
+
+- Nothing of the program is sent, no mode line either; the host only asked for `$G` and `$#`. The job ends as `op.aborted`, "the run was stopped before it started" (after an alarm or a lost connection perhaps with that error), marked as [not started](z-reference.md#before-start-is-pressed-df1572) unless the connection went. It is not the last run and marks nothing cut; the next start is an ordinary one.
+- **Counted from the click:** the dispatcher notes `MachineService.startStops` when the command arrives, before it waits in the queue; `RunPause.stopped` compares it once the program is ready, with nothing awaited from there to the host. The host then watches until the first line (`checkAndStream`).
+- **Passed on at once:** a Stop during the host's checks goes to the host by the job's id, so it can reach no other start, and Disconnect stops the start before it closes. Once the first line is out both work as in any run.
+
 ### 5. Watchdogs
 
 | Watchdog             | Limit                                                                                                                                                                                                                                                                                                                                                       | On expiry                                                                                                                                                                                                                                                       |

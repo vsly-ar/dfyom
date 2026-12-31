@@ -4041,13 +4041,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   ): Promise<AppResult<void>> {
     const where = 'machineHost.jobStart'
     const jobId = job.jobId
+    // DF1731: a Reset, jog cancel or feed hold during the checks stops the start as Stop does
+    const stops = c.moveStops
+    const stopped = () => job.stopRequested || c.moveStops !== stops
     const refuse = (r: AppResult<never>): AppResult<void> => {
       if (c.job === job) c.job = undefined
       status.now()
       // stopped while checking: the stop wins over whatever the checks ran into (a closed sender)
-      return job.stopRequested
-        ? fail('op.aborted', 'the run was stopped before it started', { where })
-        : r
+      return stopped() ? fail('op.aborted', 'the run was stopped before it started', { where }) : r
     }
     const mismatch = (rule: string, message: string, data: Record<string, unknown>) =>
       fail('run.state', message, {
@@ -4093,7 +4094,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       )
     if (c.job !== job || conn !== c)
       return refuse(fail('run.busy', 'the start was overtaken', { where }))
-    if (job.stopRequested) return refuse(fail('op.aborted', 'stopped while starting', { where }))
+    if (stopped()) return refuse(fail('op.aborted', 'stopped while starting', { where }))
     // DF227 SM3: the program's blocks, traced as they are sent, for the line of a finding
     c.simLines =
       c.sim === undefined
@@ -5079,6 +5080,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   }
 
   function onSenderEvent(c: Connection, e: SenderEvent): void {
+    // DF1731: a run whose start is still checked does not follow an alarm or a restart
+    const halted = e.kind === 'alarm' || (e.kind === 'reset' && !e.expected)
+    if (halted && c.job?.streaming === false) c.job.stopRequested = true
     switch (e.kind) {
       case 'alarm': {
         c.jogEnd = undefined

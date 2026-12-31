@@ -236,10 +236,10 @@ async function startQuickCut(
   const reserved = m.reserve(ctx.jobId)
   if (reserved.isErr()) return reserved
   await pause.beforeStart()
-  if (ctx.signal.aborted) {
+  if (pause.stopped) {
     m.release(ctx.jobId)
     pause.started(false)
-    return fail('op.aborted', 'the quick cut was aborted before it started', { where })
+    return fail('op.aborted', 'the quick cut was stopped before it started', { where })
   }
   ctx.progress({ done: 0, total: p.lines.length, label: 'started' })
   // no plan or file about the job: it marks nothing cut and leaves nothing to resume

@@ -521,9 +521,9 @@ async function buildAndStart(
       data: { planId: args.planId, workZero: [...workZero], findings: soft },
     })
   await pause.beforeStart()
-  if (ctx.signal.aborted) {
+  if (pause.stopped) {
     pause.started(false)
-    return fail('op.aborted', 'the calibration cut was aborted before it started', { where })
+    return fail('op.aborted', 'the calibration cut was stopped before it started', { where })
   }
   ctx.progress({ done: 0, total: e.lines.length, label: 'started' })
   // no plan or file about the job: a calibration cut marks no operation cut, and an interrupted
