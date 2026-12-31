@@ -925,7 +925,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       ...levelStatus(conn, s),
       ...(conn.setter === undefined ? {} : { toolSetter: setterStatus(conn, conn.setter) }),
       ...(conn.sim === undefined ? {} : { simulation: conn.sim.summary() }),
-      ...(job === undefined
+      // DF1731: no job while its start is still checked: nothing of it runs yet
+      ...(job?.streaming !== true
         ? {}
         : {
             job: {

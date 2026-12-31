@@ -490,6 +490,25 @@ describe('everyday starts', () => {
     expect(sent.slice(0, 2 + FILE_LINES.length)).toEqual(['$G', '$#', ...FILE_LINES])
   }, 30_000)
 
+  it('the status names no job while the start is checked, the job from its first line on', async () => {
+    const t = await connected()
+    port(t).lagMs = 60
+    const from = port(t).written.length
+    const seen: { job: boolean; begun: boolean }[] = []
+    const off = t.client.onStatus((s) => {
+      const sent = lines(t, from)
+      if (sent.length > 0)
+        seen.push({ job: s.job !== undefined, begun: sent.some((l) => !ASKED.test(l)) })
+    })
+    const { jobId } = expectOk(await t.run('run.job.start', { file: FILE }, ui)) as {
+      jobId: string
+    }
+    expectOk(await t.d.job(jobId).unwrap().result)
+    off()
+    expect(seen.filter((s) => s.job && !s.begun)).toEqual([])
+    expect(seen.some((s) => s.job)).toBe(true)
+  }, 30_000)
+
   it('a plan started right after a Reset, a jog cancel and a new connection: runs', async () => {
     const t = await connected()
     const start = ['run.job.start', { planId: t.planId }] as const
