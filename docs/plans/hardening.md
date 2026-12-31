@@ -425,6 +425,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1679](backlog/run.md#df1679) · S3 · Run · alpha 6 · Right after a hard limit the status still says homed
 
+- [DF1727](backlog/run.md#df1727) · S2 · Run · alpha 6 · A touch-off spot on a floor can be named over another cut; Probe Z asks there
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser

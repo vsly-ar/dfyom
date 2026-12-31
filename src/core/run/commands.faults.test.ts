@@ -654,7 +654,11 @@ describe('fault injection on a real run (loopback, M8)', () => {
         const { jobId } = started.unwrap() as { jobId: string }
         return t.d.job(jobId).unwrap().result
       })
-    const miss = await probe({ plateThickness: 5, maxTravel: 2 })
+    // DF1692: not a new piece's run: it asks first, and the run goes on waiting
+    const asked = await probe({ plateThickness: 5, maxTravel: 2 })
+    expect(expectErrCode(asked, 'run.state').message).toMatch(/overSurface/)
+    expect(t.status().job).toMatchObject({ phase: 'toolChange' })
+    const miss = await probe({ plateThickness: 5, maxTravel: 2, overSurface: true })
     expect(expectErrCode(miss, 'machine.alarm').message).toContain('ALARM:5')
     expect(t.status()).toMatchObject({ homed: true, alarm: { code: 5 } })
     expect(t.status().job).toMatchObject({ phase: 'toolChange' })
@@ -664,7 +668,7 @@ describe('fault injection on a real run (loopback, M8)', () => {
     const z = t.status().mpos[2]
     const before = t.status().workZero
     r.port().emulator.setProbePlate(z - 3)
-    const probed = expectOk(await probe({ plateThickness: 5, feed: 500 })) as {
+    const probed = expectOk(await probe({ plateThickness: 5, feed: 500, overSurface: true })) as {
       workZero: number[]
     }
     expect(probed.workZero[2]).toBeCloseTo(z - 8, 3)

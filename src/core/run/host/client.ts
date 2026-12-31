@@ -315,13 +315,17 @@ const cleanReset = (d: Readonly<Record<string, unknown>>): boolean =>
  * (DF1692): in a run whose start said "New piece" (`JobAbout.spots`), or on a floor that this run
  * has cut (`floor`: the program streamed has it only where that is so), while the X/Y zero is where
  * the run's first cut had it. No record is asked. Unless the tool (`here`, work X/Y) stands at the
- * spot it names, it says that it does not (`away`).
+ * spot it names, it says that it does not (`away`); there, in a run that did not start on a new
+ * piece, that nobody knows what was cut before (`unsure`). So Probe Z goes down unasked only on a
+ * piece that is said to be new.
  * Doc: docs/modes/run-operations.md#where-a-wait-names-a-spot
  */
 const waitNow = (job: Job, tc: ToolChangeInfo, here: Vec3 | undefined): ToolChangeInfo => {
   const named = !job.zeroMoved && (newPieceRun(job.about) || tc.floor === true)
   const said = named ? tc : withoutSpot(tc)
-  return atSpot(said.at, here) ? said : { ...said, away: true }
+  if (!atSpot(said.at, here)) return { ...said, away: true }
+  const fresh = job.about !== undefined && 'newPiece' in job.about && job.about.newPiece === true
+  return fresh ? said : { ...said, unsure: true }
 }
 
 const newPieceRun = (about: JobAbout | FileJobAbout | undefined): boolean =>

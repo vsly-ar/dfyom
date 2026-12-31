@@ -139,8 +139,9 @@ export const ToolChangeSchema = z.object({
   place: TouchOffPlaceSchema.exactOptional(),
   /** DF1692: its spot is on a floor this run has cut whole. */
   floor: z.literal(true).exactOptional(),
-  /** DF1692: see `ToolChangeInfo.away`. */
+  /** DF1692: see `ToolChangeInfo.away` and `unsure`. */
   away: z.literal(true).exactOptional(),
+  unsure: z.literal(true).exactOptional(),
 })
 
 /**

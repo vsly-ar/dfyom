@@ -84,12 +84,15 @@ Status: **built** (2026-12-30). A practice run on the virtual machine, or a file
 
 #### A wait away from its spot
 
-Probe Z goes down without asking only when the tool stands at a spot that the wait names (within 0.5 mm in X/Y). At every other wait for a tool, whatever kind it is, it asks first and says "Jog over …": the wait says so itself (`ToolChangeInfo.away`, `waitNow`), worked out from the position at each status, with nothing to set or to forget. So it asks at the first wait of a run too, except in one of a new piece, whose program goes to the spot.
+Probe Z goes down without asking only in a run whose own start said "New piece" (`JobAbout.newPiece`), and there only when the tool stands at a spot that the wait names (within 0.5 mm in X/Y). In every other run it always asks, for the ledger can't tell everything that was cut ([DF1727](../plans/hardening.md#open-items)). The wait says so itself (`waitNow`), worked out from the position at each status, with nothing to set or to forget:
 
-- **In the window:** a card "Jog over …", with the spot when there is one, and the question. The setup-change prompt always asks: no run says there where the tool stands.
+- **Not at a named spot** (`ToolChangeInfo.away`): a card "Jog over …", with the spot when there is one, and the question "Probe Z here?".
+- **At its spot, but not on a new piece** (`unsure`): the question "Is the tool over Facing 1 floor?", with its depth below the stock top, and that earlier cuts may be there. The program still names the spot and goes there, at the clearance height.
+- **The setup-change prompt** always asks: no run says there where the tool stands.
+- **A key** that probes opens the question, never answers it.
 - **For agents** `run.machine.probeZ` is refused without `overSurface`.
 - **A report may be late:** right after a jog the last one can still have the tool at the spot. So the machine host asks for a new one before it probes at a named spot, and refuses when the tool is elsewhere.
-- **How often it asks** (`commands.floor-sequences.test.ts`): never in a run of a new piece; once, at the first tool on the stock top, in a run after a stop, in one with the piece not said, and in setup 2 after setup 1; at every tool when the piece has cuts that are not the plan's.
+- **How often it asks** (`commands.floor-sequences.test.ts`): never in a run of a new piece from its beginning; at every wait in any other.
 - **The tool setter** is not concerned: it measures the tool, not the stock.
 
 #### What counts with "Same"

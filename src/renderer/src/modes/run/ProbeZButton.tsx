@@ -13,6 +13,7 @@
 // docs/modes/run-probing.md#a-touch-before-each-probe-z-df168, #probing-tab-without-the-probe-input-df244
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
+import { lengthSource } from '../../messages/dfm'
 import { overTop, runMessages, runTips } from '../../messages/run'
 import {
   Button,
@@ -86,7 +87,8 @@ export function ProbeZButton({
   // confirmation), shell/app-hotkeys.ts
   const hotkey = useHotkey('probeZ')
   const startKey = useHotkey('probeStart')
-  const over = useAway() ?? askOver
+  const asked = useAsk(units)
+  const over = asked ?? (askOver === undefined ? undefined : jogOver(askOver))
   if (thickness === undefined) return null
   if (inline)
     return (
@@ -159,18 +161,32 @@ export function ProbeZButton({
   )
 }
 
+/** DF1692: what Probe Z asks before it goes down. */
+interface Ask {
+  readonly title: string
+  readonly text: string
+}
+const jogOver = (surface: string): Ask => ({
+  title: m.away.title,
+  text: m.away.description(surface),
+})
+
 /**
- * DF1692: at a tool change whose tool is not known to be over the surface to touch off on, that
- * surface; undefined: nothing to ask.
+ * DF1692: at a tool change whose tool is not known to be over the surface to touch off on, or whose
+ * piece may have other cuts there; undefined: nothing to ask.
  */
-function useAway(): string | undefined {
-  return useRun((s) => {
-    const tc = s.status.job?.phase === 'toolChange' ? s.status.job.toolChange : undefined
-    if (tc?.away !== true) return undefined
-    return tc.surface === undefined
+function useAsk(units: UnitSystem): Ask | undefined {
+  const tc = useRun((s) =>
+    s.status.job?.phase === 'toolChange' ? s.status.job.toolChange : undefined,
+  )
+  if (tc?.away !== true && tc?.unsure !== true) return undefined
+  const surface =
+    tc.surface === undefined
       ? overTop(tc.place === undefined ? undefined : topPlace(tc.place, 'mm'))
       : surfaceName(tc.surface)
-  })
+  if (tc.away === true) return jogOver(surface)
+  const depth = tc.level === undefined ? undefined : lengthSource(-tc.level, units)
+  return { title: m.away.thereTitle(surface), text: m.away.there(depth) }
 }
 
 /** The touch since the dialog opened: none, touching, then open (Probe enabled). */
@@ -249,7 +265,7 @@ function ProbeZConfirm({
   onProbe,
 }: {
   /** DF1692: the surface the tool is not known to be over. */
-  over: string | undefined
+  over: Ask | undefined
   /** DF1518: the key that probes. */
   hotkey: HotkeyMarks
   plate: string
@@ -265,12 +281,13 @@ function ProbeZConfirm({
     <ConfirmDialog
       open
       onOpenChange={(o) => (o ? undefined : onClose())}
-      title={over === undefined ? m.confirmTitle : m.away.title}
-      description={`${over === undefined ? '' : `${m.away.description(over)} `}${m.confirmDescription(plate, surface)}`}
+      title={over === undefined ? m.confirmTitle : over.title}
+      description={`${over === undefined ? '' : `${over.text} `}${m.confirmDescription(plate, surface)}`}
       confirmLabel={m.confirm}
       confirmDisabled={fresh !== 'seen' || touching || !retractOk(retract)}
       confirmDescribedBy={lineId}
-      confirmHotkey={hotkey}
+      // DF1692: a key opens the question, it does not answer it
+      {...(over === undefined ? { confirmHotkey: hotkey } : {})}
       onConfirm={onProbe}
       extra={<FreshTouch id={lineId} fresh={fresh} touching={touching} retract={retract} />}
     />
@@ -386,8 +403,8 @@ function InlineProbeZ({
   hotkey,
   over,
 }: {
-  /** DF1692: the surface the tool is not known to be over: asked before it goes down. */
-  over: string | undefined
+  /** DF1692: asked before it goes down. */
+  over: Ask | undefined
   /** DF1518: the key that probes. */
   hotkey: HotkeyMarks
   thickness: number
@@ -448,8 +465,8 @@ function InlineProbeZ({
         <ConfirmDialog
           open
           onOpenChange={setAsking}
-          title={m.away.title}
-          description={m.away.description(over)}
+          title={over.title}
+          description={over.text}
           confirmLabel={m.away.confirm}
           confirmDisabled={disabled}
           onConfirm={() => probe(true)}

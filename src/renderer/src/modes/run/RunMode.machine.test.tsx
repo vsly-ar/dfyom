@@ -747,7 +747,18 @@ describe('Run mode', () => {
     // it has a spot, and the tool is not there
     waitsThere({ away: true, spot: 'X85 Y50', at: [85, 50] })
     expect(steps).toHaveTextContent('Jog over Facing 1 floor · at X85 Y50')
-    // there: nothing to ask
+    // there, but the piece may have been cut before: it says what to look at
+    waitsThere({ unsure: true, spot: 'X85 Y50', at: [85, 50] })
+    expect(steps).not.toHaveTextContent('Jog over')
+    touchProbe(t)
+    await t.user.click(probe)
+    const looks = await screen.findByRole('alertdialog', {
+      name: 'Is the tool over Facing 1 floor?',
+    })
+    expect(looks).toHaveTextContent('It lies 1 mm below the stock top. Earlier cuts may be there.')
+    await t.user.click(within(looks).getByRole('button', { name: 'It is over it: probe' }))
+    expect(t.callsOf('run.machine.probeZ')).toHaveLength(2)
+    // there on a new piece: nothing to ask
     waitsThere({ spot: 'X85 Y50', at: [85, 50] })
     expect(steps).not.toHaveTextContent('Jog over')
     touchProbe(t)

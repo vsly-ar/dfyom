@@ -1,7 +1,7 @@
 // Hardening DF989: a dialog the run waits in is minimized to a small panel that names the wait; the
 // app stays usable, no key acts on the hidden dialog, and the panel goes with the wait.
 // Doc: docs/modes/run.md#a-minimized-wait-df989
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { closedStatus } from '../../../../core/run/service'
 import { expectNoAxeViolations } from '../../test/render'
@@ -44,6 +44,28 @@ describe('a minimized wait (DF989)', () => {
     // Escape minimizes too
     await t.user.keyboard('{Escape}')
     await waitFor(() => expect(panel()).toBeVisible())
+  })
+
+  it('Probe Z at a spot of a piece that is not new: the key opens the question, never answers it (DF1692)', async () => {
+    const t = await minimizedToolChange({ plate: '10' })
+    const toolChange = { n: 2, name: 'Drill 6', surface: 'Facing 1 floor', level: -1, unsure: true }
+    t.machine.push({ state: 'Idle', ...t.machine.job('toolChange', { toolChange }) })
+    act(() => (document.activeElement as HTMLElement | null)?.blur())
+    await t.user.keyboard('{Alt>}p{/Alt}')
+    const asks = await screen.findByRole('alertdialog', {
+      name: 'Is the tool over Facing 1 floor?',
+    })
+    expect(asks).toHaveTextContent('Earlier cuts may be there.')
+    t.machine.push({ pins: 'P' })
+    t.machine.push({ pins: '' })
+    const probe = within(asks).getByRole('button', { name: 'Probe' })
+    await waitFor(() => expect(probe).toBeEnabled())
+    await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    fireEvent.keyDown(asks, { key: 'Enter', code: 'Enter', repeat: true })
+    expect(asks).toBeInTheDocument()
+    expect(t.callsOf('run.machine.probeZ')).toEqual([])
+    await t.user.click(probe)
+    expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10, overSurface: true }])
   })
 
   it('no key continues the run or presses the hidden dialog’s buttons; Stop stops', async () => {

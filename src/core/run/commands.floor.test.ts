@@ -113,9 +113,15 @@ describe('the Z0 of the drill after the facing and the pocket (DF1692)', () => {
       if (named) {
         expect(tc).toMatchObject({ floor: true, level: -1 })
         expect(tc.away).toBeUndefined()
+        // there may be other cuts, unless the start said that the piece is new
+        const fresh = (start as { piece?: string }).piece === 'new'
+        expect(tc.unsure).toBe(fresh ? undefined : true)
+        if (!fresh)
+          expect((await probe(t)).unwrapErr().message).toMatch(/earlier cuts may be there/)
         const { wpos } = t.status()
         expect(Math.hypot(wpos[0] - tc.at![0], wpos[1] - tc.at![1])).toBeLessThan(0.01)
-        expect(expectOk(await probe(t))).toBeCloseTo(top - 1, 2)
+        const over = fresh ? {} : { overSurface: true }
+        expect(expectOk(await probe(t, over))).toBeCloseTo(top - 1, 2)
       } else {
         noSpot(tc)
         // over the pocket: probed there the drill goes 3 mm too deep, so it asks first

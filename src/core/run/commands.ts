@@ -1550,7 +1550,9 @@ export const runMachineProbeZ = defineCommand({
     overSurface: z
       .literal(true)
       .optional()
-      .describe('at a tool change with toolChange.away: the tool is over the touch-off surface'),
+      .describe(
+        'at a tool change with toolChange.away or .unsure: the tool is over the touch-off surface',
+      ),
   }),
   result: z.object({
     workZero: Vec3Schema.describe('New G54, MPos mm'),
@@ -1559,10 +1561,12 @@ export const runMachineProbeZ = defineCommand({
   async run(_doc, args, ctx) {
     // DF1692: straight down there may be the floor of any cut
     const wait = ctx.services.machine?.status().job?.toolChange
-    if (wait?.away === true && args.overSurface !== true)
+    if ((wait?.away === true || wait?.unsure === true) && args.overSurface !== true)
       return fail(
         'run.state',
-        `the tool is not known to be over ${wait.surface ?? 'the uncut stock top'}: jog it there first, then pass overSurface true`,
+        wait.away === true
+          ? `the tool is not known to be over ${wait.surface ?? 'the uncut stock top'}: jog it there first, then pass overSurface true`
+          : `the tool is at the spot on ${wait.surface ?? 'the stock top'}, but earlier cuts may be there: look, then pass overSurface true`,
         { where: 'run.machine.probeZ' },
       )
     const r = await actStoppable(

@@ -178,6 +178,16 @@ Built: the confirmation and its button, RS7 ([Z0 confirmed](../../modes/run.md#z
 
 Until the reset the status keeps `homed` and the confirmed alignment step, though the position is no longer sure. Found with DF1669, by reading. Also check: "Align in the Run panel" may open another setup's panel while a setup change waits.
 
+### DF1727
+
+Found by the review of DF1692, 2026-12-30. The [ledger](../../modes/run-operations.md#a-floor-the-run-has-cut) can't tell three histories from a piece that only this plan cut, so a run names and drives to a spot on a floor that another cut has lowered. Probe Z asks there ([only a run of a new piece goes down unasked](../../modes/run-operations.md#a-wait-away-from-its-spot)); who says yes without looking gets a Z0 that is too low.
+
+- "New piece" said by mistake and the run stopped before it cut, then "Same": 3 mm. Keep the old ledger until the run of the new piece cuts.
+- An earlier run of the plan was zeroed too low in Z, so the facing of this one cuts air: 2 mm. Remember the lowest Z0 that the piece was cut at.
+- One setup was cut at two X/Y zeros, then the other setup runs: 19 mm measured by review 8, not reproduced here (the test's part has its spot clear of both). Two zeros in one setup: not known.
+
+`commands.floor-sequences.test.ts` counts such spots in its drawn sequences (`spotWrong`, with `DFYOM_FLOOR_SEQUENCES`).
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

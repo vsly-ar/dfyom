@@ -262,6 +262,11 @@ export interface ToolChangeInfo {
    * does not stand at the one that is (`waitNow`). Probe Z then asks first.
    */
   readonly away?: true
+  /**
+   * DF1692: it stands at its spot, but the run did not start on a new piece: earlier cuts may be
+   * there that nothing tells of. Probe Z asks too.
+   */
+  readonly unsure?: true
 }
 
 /** DF1692: as near to a spot (mm, X/Y) the tool is at it: a spot is clear by more than that. */

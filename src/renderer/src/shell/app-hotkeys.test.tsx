@@ -165,7 +165,7 @@ describe('app hotkeys (DF677)', () => {
     expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
   })
 
-  it('Ctrl+Shift+P at a setup change: presses its Probe Z after the touch', async () => {
+  it('Ctrl+Shift+P at a setup change: after the touch it opens its question, never answers it', async () => {
     const t = await renderRun({ plate: '10' })
     await connectAndHome(t)
     const plan = t.plan()
@@ -177,7 +177,21 @@ describe('app hotkeys (DF677)', () => {
     expect(t.shell.ui.getState().hotkeyNotice?.text).toMatch(/^Touch the plate to the bit/)
     touchProbe(t)
     await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
-    expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
+    // DF1692: it opens the question, which has the focus, and does not answer it
+    const asks = await screen.findByRole('alertdialog', { name: 'Probe Z here?' })
+    await waitFor(() => expect(asks).toHaveFocus())
+    await armed()
+    await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    expect(asks).toBeInTheDocument()
+    expect(t.callsOf('run.machine.probeZ')).toEqual([])
+    // nor does a key held down: the repeats of the press that opened it
+    fireEvent.keyDown(asks, { ...PROBE, repeat: true })
+    fireEvent.keyDown(asks, { key: 'Enter', code: 'Enter', repeat: true })
+    expect(asks).toBeInTheDocument()
+    expect(t.callsOf('run.machine.probeZ')).toEqual([])
+    act(() => within(asks).getByRole('button', { name: 'It is over it: probe' }).focus())
+    await t.user.keyboard('{Enter}')
+    expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10, overSurface: true }])
   })
 
   it('Ctrl+J: the jog overlay over Design, jogs with its focus inside; again closes it', async () => {

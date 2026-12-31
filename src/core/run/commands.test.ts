@@ -2117,7 +2117,12 @@ describe('run commands', () => {
     ).toBe(true)
     // the virtual plate under the tool at the clearance height, on the simulated stock as cut
     // (DF227 SM5): the top the test part's facing lowered by 0.5 mm
-    const probe = await t.job('run.machine.probeZ', { plateThickness: 5, feed: 500 })
+    // (jogged there: the wait names no spot, DF1692)
+    const probe = await t.job('run.machine.probeZ', {
+      plateThickness: 5,
+      feed: 500,
+      overSurface: true,
+    })
     const probed = expectOk(await probe.result) as { workZero: number[] }
     expect(probed.workZero[2]).toBeCloseTo(before[2] - 0.5, 3)
     for (;;) {

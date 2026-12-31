@@ -603,6 +603,10 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   await expect(touch.getByText('Touch seen: the probe works.')).toBeVisible()
   await probeZ.click()
   await expect(page.getByRole('alertdialog', { name: 'Probe Z?' })).toHaveCount(0)
+  // DF1692: at the spot, but the piece is not a new one: it asks what is there
+  const asks = page.getByRole('alertdialog', { name: 'Is the tool over Facing 2 floor?' })
+  await expect(asks).toContainText('Earlier cuts may be there.')
+  await asks.getByRole('button', { name: 'It is over it: probe' }).click()
   await expect.poll(zeroZ).toBeCloseTo(top - 0.5, 3)
 
   const complete = page.getByText(/^Run complete: \d+ lines in/)
