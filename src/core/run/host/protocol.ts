@@ -139,7 +139,7 @@ export const ToolChangeSchema = z.object({
   place: TouchOffPlaceSchema.exactOptional(),
   /** DF1692: its spot is on a floor this run has cut whole. */
   floor: z.literal(true).exactOptional(),
-  /** DF1692: the tool waits over its last cut, not over the surface: no spot is known. */
+  /** DF1692: see `ToolChangeInfo.away`. */
   away: z.literal(true).exactOptional(),
 })
 
@@ -848,6 +848,8 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     feed: z.number().positive().max(10_000),
     slowFeed: z.number().positive().max(10_000).optional(),
     retract: z.number().min(0).max(100),
+    /** DF1692: only if the tool stands there (work X/Y, mm), by a report asked for now (`atSpot`). */
+    at: z.tuple([z.number(), z.number()]).readonly().exactOptional(),
   }),
   /**
    * Hardening DF172 R2: the tool setter (docs/modes/run-tool-setter-outline.md#flows): a Z probe

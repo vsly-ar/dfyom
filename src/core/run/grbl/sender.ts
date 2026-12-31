@@ -258,11 +258,23 @@ export interface ToolChangeInfo {
   /** DF1692: its spot is on a floor this run has cut whole (`ProgramToolChange.floorLine`). */
   readonly floor?: true
   /**
-   * DF1692: the tool waits over its last cut, not over the surface to touch off on: no spot is
-   * known, and it was not moved since (`waitNow`).
+   * DF1692: the tool is not known to be over the surface to touch off on: no spot is named, or it
+   * does not stand at the one that is (`waitNow`). Probe Z then asks first.
    */
   readonly away?: true
 }
+
+/** DF1692: as near to a spot (mm, X/Y) the tool is at it: a spot is clear by more than that. */
+const AT_SPOT_MM = 0.5
+
+/** Whether the tool (`here`, work coordinates) stands at `spot`; no when either is not known. */
+export const atSpot = (
+  spot: readonly [number, number] | undefined,
+  here: readonly number[] | undefined,
+): boolean =>
+  spot !== undefined &&
+  here !== undefined &&
+  Math.hypot(here[0]! - spot[0], here[1]! - spot[1]) < AT_SPOT_MM
 
 /** mm per program unit at line `i`: the last `G20`/`G21` before it (none = mm). */
 function programPerUnit(lines: readonly string[], i: number): number {

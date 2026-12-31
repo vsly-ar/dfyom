@@ -423,7 +423,7 @@ export interface JobAbout {
   readonly plan: RunPlan
   /** DF1692: its waits may name the plan's spots (`namesSpots`); absent: none does. */
   readonly spots?: true
-  /** DF1692: they may name a spot on a floor that the run itself has cut (`hasOtherCuts`). */
+  /** DF1692: they may name a spot on a floor that the run itself has cut (`ownCutsOnly`). */
   readonly floors?: true
   /** DF1692: only at the X/Y zero it starts at: an earlier run cut this piece at that one. */
   readonly zeroKept?: true

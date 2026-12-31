@@ -1373,7 +1373,7 @@ export interface RunState {
    */
   setWorkPosition(at: Readonly<Partial<Record<Axis, number>>>): Promise<boolean>
   /** Z touch plate (`run.machine.probeZ`, M4): a job; a miss shows in the alarm panel. */
-  /** `overSurface`: the user says the tool is over the surface, though it was not moved (DF1692). */
+  /** `overSurface`: the user says the tool is over the surface (DF1692). */
   probeZ(plateThickness: number, overSurface?: true): Promise<void>
   /**
    * v0.5 RV1: the spindle on at `rpm` (Idle; in a jog a speed change) or off (`run.machine.spindle`,

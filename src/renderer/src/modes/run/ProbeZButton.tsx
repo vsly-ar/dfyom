@@ -49,6 +49,7 @@ export function ProbeZButton({
   surface,
   inline = false,
   touch,
+  askOver,
 }: {
   /**
    * DF172 TS2: the touch group is shown by the dialog above (shared with the tool setter's
@@ -69,12 +70,14 @@ export function ProbeZButton({
   reasonId: string
   units: UnitSystem
   busy?: boolean
-  /** `overSurface`: asked and answered, for the tool still stands over its last cut (DF1692). */
+  /** `overSurface`: asked and answered, for the tool is not known to be over it (DF1692). */
   onProbe: (thickness: number, overSurface?: true) => void
   /** The line naming the plate under the button. */
   hint?: boolean
   /** DF69: the surface the plate goes on (a tool run's Z reference); absent = the stock. */
   surface?: string
+  /** DF1692: no run says where the tool stands: ask whether it is over this. */
+  askOver?: string
 }): React.JSX.Element | null {
   const [open, setOpen] = useState(false)
   const retractAsk = useRetractAsk(doc)
@@ -83,7 +86,7 @@ export function ProbeZButton({
   // confirmation), shell/app-hotkeys.ts
   const hotkey = useHotkey('probeZ')
   const startKey = useHotkey('probeStart')
-  const over = useOverCut()
+  const over = useAway() ?? askOver
   if (thickness === undefined) return null
   if (inline)
     return (
@@ -157,10 +160,10 @@ export function ProbeZButton({
 }
 
 /**
- * DF1692: at a tool change whose tool still stands over its last cut, the surface it should be over;
- * undefined: nothing to ask.
+ * DF1692: at a tool change whose tool is not known to be over the surface to touch off on, that
+ * surface; undefined: nothing to ask.
  */
-function useOverCut(): string | undefined {
+function useAway(): string | undefined {
   return useRun((s) => {
     const tc = s.status.job?.phase === 'toolChange' ? s.status.job.toolChange : undefined
     if (tc?.away !== true) return undefined
@@ -245,7 +248,7 @@ function ProbeZConfirm({
   onClose,
   onProbe,
 }: {
-  /** DF1692: the surface the tool is probably not over. */
+  /** DF1692: the surface the tool is not known to be over. */
   over: string | undefined
   /** DF1518: the key that probes. */
   hotkey: HotkeyMarks
@@ -262,8 +265,8 @@ function ProbeZConfirm({
     <ConfirmDialog
       open
       onOpenChange={(o) => (o ? undefined : onClose())}
-      title={over === undefined ? m.confirmTitle : m.overCut.title}
-      description={`${over === undefined ? '' : `${m.overCut.description(over)} `}${m.confirmDescription(plate, surface)}`}
+      title={over === undefined ? m.confirmTitle : m.away.title}
+      description={`${over === undefined ? '' : `${m.away.description(over)} `}${m.confirmDescription(plate, surface)}`}
       confirmLabel={m.confirm}
       confirmDisabled={fresh !== 'seen' || touching || !retractOk(retract)}
       confirmDescribedBy={lineId}
@@ -383,7 +386,7 @@ function InlineProbeZ({
   hotkey,
   over,
 }: {
-  /** DF1692: the surface the tool is probably not over: asked before it goes down. */
+  /** DF1692: the surface the tool is not known to be over: asked before it goes down. */
   over: string | undefined
   /** DF1518: the key that probes. */
   hotkey: HotkeyMarks
@@ -393,7 +396,7 @@ function InlineProbeZ({
   gate: string | null
   reasonId: string
   busy: boolean
-  /** `overSurface`: asked and answered, for the tool still stands over its last cut (DF1692). */
+  /** `overSurface`: asked and answered, for the tool is not known to be over it (DF1692). */
   onProbe: (thickness: number, overSurface?: true) => void
   /** Hardening DF172: the machine has a 3D probe on the carriage (its own touch group asks). */
   retractAsk: boolean
@@ -445,9 +448,9 @@ function InlineProbeZ({
         <ConfirmDialog
           open
           onOpenChange={setAsking}
-          title={m.overCut.title}
-          description={m.overCut.description(over)}
-          confirmLabel={m.overCut.confirm}
+          title={m.away.title}
+          description={m.away.description(over)}
+          confirmLabel={m.away.confirm}
           confirmDisabled={disabled}
           onConfirm={() => probe(true)}
         />

@@ -459,7 +459,8 @@ describe('the same piece or a new one', () => {
     expectAsked(await check(t, { setupId: top!.id }))
     expectAsked(await start(t, { setupId: top!.id }))
     expectOk(await check(t, { setupId: top!.id, piece: 'new' }))
-    await start(t, { setupId: top!.id, piece: 'same' }, top!.operations[0]!.id)
+    // in its clearing: of its last pass only seconds are left, and once all is cut nothing is asked
+    await start(t, { setupId: top!.id, piece: 'same' }, top!.operations[0]!.id, 0)
     expect(t.status().operationRecord!.stands?.map((x) => x.operationId)).toEqual(
       bottom!.operations.map((o) => o.id),
     )

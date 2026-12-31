@@ -21,6 +21,7 @@ import { firstCutLine } from '../first-cut'
 import { zeroMoved } from '../zero-moved'
 import { zeroLevels } from '../air-pass-file'
 import {
+  atSpot,
   withoutSpot,
   withoutSpots,
   type RunSummary,
@@ -109,7 +110,9 @@ import {
   cutBy,
   newPieceLedger,
   NO_CUTS,
+  pieceUnknown,
   recordOfPlan,
+  UNCUT,
   withJournal,
   withRecord,
   type CutLedger,
@@ -311,14 +314,14 @@ const cleanReset = (d: Readonly<Record<string, unknown>>): boolean =>
  * A tool change as every reader of the job gets it, and the one way its coordinates get out
  * (DF1692): in a run whose start said "New piece" (`JobAbout.spots`), or on a floor that this run
  * has cut (`floor`: the program streamed has it only where that is so), while the X/Y zero is where
- * the run's first cut had it. No record is asked. Without them it says when the tool stands over
- * its last cut (`away`).
+ * the run's first cut had it. No record is asked. Unless the tool (`here`, work X/Y) stands at the
+ * spot it names, it says that it does not (`away`).
  * Doc: docs/modes/run-operations.md#where-a-wait-names-a-spot
  */
-const waitNow = (job: Job, tc: ToolChangeInfo, over: boolean): ToolChangeInfo => {
+const waitNow = (job: Job, tc: ToolChangeInfo, here: Vec3 | undefined): ToolChangeInfo => {
   const named = !job.zeroMoved && (newPieceRun(job.about) || tc.floor === true)
   const said = named ? tc : withoutSpot(tc)
-  return tc.at === undefined && over ? { ...said, away: true } : said
+  return atSpot(said.at, here) ? said : { ...said, away: true }
 }
 
 const newPieceRun = (about: JobAbout | FileJobAbout | undefined): boolean =>
@@ -350,9 +353,6 @@ const zeroNoted = (job: Job, record: OperationRecord): OperationRecord =>
     ? { ...record, zeroMoved: true }
     : record
 
-/** DF1692: a tool jogged this far since the wait began (mm) is where the user put it. */
-const MOVED_MM = 1
-
 interface Job {
   readonly jobId: string
   readonly listener: JobListener
@@ -379,8 +379,6 @@ interface Job {
   done: number
   /** Waiting at a tool change (last phase). */
   atToolChange: boolean
-  /** DF1692: where the wait began (machine X/Y, mm). */
-  waitAt?: readonly [number, number]
   /** The line after the last wait for a tool or head change: Idle there, all before it is done. */
   idleAt?: number
   /** DF234 LZ3: the head the change waited at goes to. */
@@ -880,7 +878,7 @@ export class MachineClient implements MachineService {
     this.now = opts.now ?? (() => Date.now())
     this.spindles = { serial: undefined, virtual: undefined }
     this.zeroLevels = { serial: [], virtual: [] }
-    this.ledgers = { serial: opts.cutLedger?.found ?? NO_CUTS, virtual: NO_CUTS }
+    this.ledgers = { serial: opts.cutLedger?.found ?? NO_CUTS, virtual: UNCUT }
     this.reconnectTimers = opts.reconnect?.timers ?? systemTimerHost
     this.limits = new LimitsKeeper({
       store: opts.settingsRestore,
@@ -975,7 +973,7 @@ export class MachineClient implements MachineService {
               ...job,
               ...(job.toolChange === undefined
                 ? {}
-                : { toolChange: waitNow(this.job, job.toolChange, this.overCut(this.job)) }),
+                : { toolChange: waitNow(this.job, job.toolChange, h.wpos) }),
               startedAt: this.job.startedAt,
               ...(job.zeroOther !== undefined && this.sameTool(this.job)
                 ? { zeroOther: { ...job.zeroOther, sameTool: true as const } }
@@ -1615,9 +1613,6 @@ export class MachineClient implements MachineService {
 
   /** The plan run that last finished on this connection. */
   private doneHere: string | undefined
-  /** DF1692: where a job that cut was stopped (machine X/Y, mm): the tool is over that cut. */
-  private cutEnd: readonly [number, number] | undefined
-
   /** Records how a job ended (M5); an interrupted run with its interruption (DF129 RC5). */
   private ended(job: Job, r: AppResult<RunSummary>): void {
     const about = job.about
@@ -1873,10 +1868,11 @@ export class MachineClient implements MachineService {
       const name = record.journal?.job.plan?.planName ?? ''
       // it cut last there: "Same" is chosen at first after a stop (`likelySamePiece`)
       if (record.operations.real !== true)
-        this.ledgers.virtual = cutBy(this.ledgers.virtual, {
-          jobId: record.operations.jobId,
-          name,
-        })
+        this.ledgers.virtual = cutBy(
+          this.ledgers.virtual,
+          { jobId: record.operations.jobId, name },
+          undefined,
+        )
       this.keepRecord(record.operations)
     }
     if (record.journal !== undefined)
@@ -2027,31 +2023,6 @@ export class MachineClient implements MachineService {
     if (movedFrom(seen, h.workZero)) this.setLedger('serial', { ...serial, moved: true })
   }
 
-  /**
-   * DF1692: where the tool stood when the wait began, and `cutEnd`, when the last job stopped: over
-   * what they cut last. A wait that comes before anything moved the tool elsewhere is still there.
-   */
-  private followWait(h: HostStatus): void {
-    const { job } = this
-    const here = [h.mpos[0], h.mpos[1]] as const
-    if (job === undefined || h.job?.jobId !== job.jobId) return
-    if (h.job.phase !== 'toolChange') delete job.waitAt
-    else job.waitAt ??= here
-  }
-
-  /** DF1692: whether the tool, waiting, is still over a cut, not moved since (`waitNow`). */
-  private overCut(job: Job): boolean {
-    const now = this.hostStatus?.mpos
-    const stays = (at: readonly [number, number] | undefined): boolean =>
-      at !== undefined && now !== undefined && Math.hypot(now[0] - at[0], now[1] - at[1]) < MOVED_MM
-    const { about } = job
-    const cut =
-      job.went === true ||
-      (job.firstCut !== undefined && job.done >= job.firstCut) ||
-      about?.origin?.resumed !== undefined
-    return cut ? job.waitAt === undefined || stays(job.waitAt) : stays(this.cutEnd)
-  }
-
   /** DF1692: whether the X/Y zero moved during the job. */
   private followXY(h: HostStatus): void {
     const { job } = this
@@ -2063,7 +2034,9 @@ export class MachineClient implements MachineService {
       job.zeroMoved = movedFrom(job.about?.cutZero, h.workZero)
       return
     }
-    if (job.zeroMoved || !movedFrom(job.zero, h.workZero)) return
+    if (!movedFrom(job.zero, h.workZero)) return
+    if (job.cuts === true) this.forgetPiece(job)
+    if (job.zeroMoved) return
     job.zeroMoved = true
     if (job.record === undefined) return
     this.updateRecord(job)
@@ -2132,7 +2105,26 @@ export class MachineClient implements MachineService {
     const { about } = job
     if (job.laserTest || airPassOf(about) !== undefined) return
     const target = job.serial ? 'serial' : 'virtual'
-    this.setLedger(target, cutBy(this.ledgers[target], { jobId: job.jobId, name: jobName(about) }))
+    const run =
+      about !== undefined && 'planHash' in about && about.planHash !== undefined
+        ? {
+            setupId: about.plan.setupId,
+            hash: about.planHash,
+            zero: [job.zero[0], job.zero[1]] as const,
+            homed: this.hostStatus?.homed === true,
+          }
+        : undefined
+    this.setLedger(
+      target,
+      cutBy(this.ledgers[target], { jobId: job.jobId, name: jobName(about) }, run),
+    )
+  }
+
+  /** DF1692: the zero moved while `job` cuts: its cuts are not all where the plan has them. */
+  private forgetPiece(job: Job): void {
+    const target = job.serial ? 'serial' : 'virtual'
+    if (this.ledgers[target].piece !== undefined)
+      this.setLedger(target, pieceUnknown(this.ledgers[target]))
   }
 
   /** DF1644: the operation record that stands while `job` has cut nothing (`standingRecord`). */
@@ -2979,8 +2971,8 @@ export class MachineClient implements MachineService {
           resolveEnd(r)
           return
         }
-        const end = this.hostStatus?.mpos
-        this.cutEnd = r.isErr() && job.cuts === true && end ? [end[0], end[1]] : undefined
+        // steps may be lost: where it cut last is not known
+        if (this.hostStatus?.positionUnverified === true) this.forgetPiece(job)
         // the record's final state first: an interrupted run's lastRun carries it (RC5)
         this.recordEnd(jobId, r)
         this.followCuts(job)
@@ -3476,7 +3468,6 @@ export class MachineClient implements MachineService {
         this.hostStatus = m.status
         this.followIdleXY(m.status)
         this.followXY(m.status)
-        this.followWait(m.status)
         this.followSetter(m.status)
         this.followZero(m.status)
         if (m.status.buffer !== undefined)
@@ -3503,7 +3494,6 @@ export class MachineClient implements MachineService {
       case 'phase': {
         if (this.job?.jobId === m.jobId && WAIT_OR_STREAM.includes(m.phase))
           this.job.atToolChange = m.phase === 'toolChange'
-        if (this.job?.jobId === m.jobId && m.phase !== 'toolChange') delete this.job.waitAt
         // the wait's own progress came just before it (DF138 F10)
         if (this.job?.jobId === m.jobId && (m.phase === 'toolChange' || m.phase === 'headChange'))
           this.job.idleAt = this.job.done + 1
@@ -3514,7 +3504,7 @@ export class MachineClient implements MachineService {
           m.toolChange === undefined
             ? undefined
             : this.job?.jobId === m.jobId
-              ? waitNow(this.job, m.toolChange, this.overCut(this.job))
+              ? waitNow(this.job, m.toolChange, this.hostStatus?.wpos)
               : withoutSpot(m.toolChange)
         if (this.job?.jobId === m.jobId) this.spindleAtPhase(this.job, m.phase, asked)
         this.checkZConfirmed()

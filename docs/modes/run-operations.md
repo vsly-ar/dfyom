@@ -72,16 +72,25 @@ Status: **built** (2026-12-30). A practice run on the virtual machine, or a file
 
 #### A floor the run has cut
 
-- **Why:** a floor that this very run has cut is known, whichever piece was said. Without its spot the tool waits over its last cut: after a facing and a 1 mm pocket, Probe Z there set Z0 on the pocket's floor, 0.5 mm below the faced floor, and the next tool would have cut that much too deep.
+- **Why:** a floor that this very run has cut is known, whichever piece was said. Without its spot the tool stays over its last cut: after a facing and a 1 mm pocket, Probe Z there set Z0 on the pocket's floor, 0.5 mm below the faced floor, and the next tool would have cut that much too deep.
 - **Named and driven to** in any run (`JobAbout.floors`) when all of these hold:
   - the operation that cuts the floor, with all its passes, runs in this program from its first line on before the wait (`ProgramToolChange.floorLine`; a start inside or after it drops it);
   - the X/Y zero was not set elsewhere since the run's first cut, or since the start when an earlier run cut this piece (`SenderProgram.zeroKept`);
   - the spot is clear of every cut the plan has in any setup, later ones too ([how it is chosen](z-reference.md#a-floor-clear-of-the-whole-plan-df1692)).
-- **Not named** when the piece is known to have other cuts: the plan was changed since it was cut, its zero was moved, or something else ran since (`hasOtherCuts` in `run/job.ts`). Its record keeps that until a new piece (`otherCuts`). Nor in an air pass, which cuts no floor. Cuts that no record of this plan has (another plan's, by hand) are not known, so they don't prevent it.
+- **And every cut in the piece is one the plan has, as it is now** (`ownCutsOnly` in `run/job.ts`): with "New piece", or when the ledger shows it. The ledger lists each run that cut the piece since its last "New piece" (`CutLedger.piece`): the hash of the plan and setup it cut, and its zero. Each must have the hash of the plan now. One of this setup must have cut at the X/Y zero there is now, both from a homed position, with no other zero set in between.
+- **Not known, so no spot,** whatever piece is said: a file, a quick cut, another plan, or this plan edited since (a feed too) cut the piece; a run's zero moved while it cut, or it ended with the position lost; the ledger is missing, damaged, or written by a version that has no such list; the journal has a run that it doesn't. It stays so until "New piece". On a new installation too, until the first one.
+- **Nor** with anything marked as cut (a mark says what is gone, not what cut it), nor in an air pass, which cuts no floor.
+- **Not noticed:** cuts by hand or by another program.
 
-#### A wait over the last cut
+#### A wait away from its spot
 
-Where no spot is known, the tool stays over what it cut last (`ToolChangeInfo.away`). The tool-change window then has a card "Jog over …", and Probe Z asks before it goes down. For agents `run.machine.probeZ` is refused without `overSurface`. It ends once the tool is moved 1 mm or more in X/Y, by whatever. It also counts at the first wait of a run, while the tool is where a stopped run left it.
+Probe Z goes down without asking only when the tool stands at a spot that the wait names (within 0.5 mm in X/Y). At every other wait for a tool, whatever kind it is, it asks first and says "Jog over …": the wait says so itself (`ToolChangeInfo.away`, `waitNow`), worked out from the position at each status, with nothing to set or to forget. So it asks at the first wait of a run too, except in one of a new piece, whose program goes to the spot.
+
+- **In the window:** a card "Jog over …", with the spot when there is one, and the question. The setup-change prompt always asks: no run says there where the tool stands.
+- **For agents** `run.machine.probeZ` is refused without `overSurface`.
+- **A report may be late:** right after a jog the last one can still have the tool at the spot. So the machine host asks for a new one before it probes at a named spot, and refuses when the tool is elsewhere.
+- **How often it asks** (`commands.floor-sequences.test.ts`): never in a run of a new piece; once, at the first tool on the stock top, in a run after a stop, in one with the piece not said, and in setup 2 after setup 1; at every tool when the piece has cuts that are not the plan's.
+- **The tool setter** is not concerned: it measures the tool, not the stock.
 
 #### What counts with "Same"
 
@@ -110,7 +119,7 @@ Where no spot is known, the tool stays over what it cut last (`ToolChangeInfo.aw
   - `plan.warning.list` returns the planned place of a Z reference: the plan's, not one of the clamped piece.
   - A zero moved and moved back by another program, or while DFYOM is closed, is not noticed.
   - An operation marked as already cut by hand that no record has: its mark says what is gone, as the plan has it now ([cut-state.md](cut-state.md#hand-marks-keep-no-as-cut-geometry-c4-follow-up)).
-- **Tests:** `commands.floor.test.ts` (floors, with the Z0 a probe gives where the tool waits), `commands.spots.test.ts` (every kind of start, piece, zero and history in one table), `commands.cut-since.test.ts`, `commands.moved-zero.test.ts`, `src/main/persistence/cut-ledger.test.ts`.
+- **Tests:** `commands.floor-sequences.test.ts` (sequences of runs, stops, lost links, restarts and moved zeros drawn from fixed seeds, probed at every wait; more with `DFYOM_FLOOR_SEQUENCES=600`), `commands.floor.test.ts` (floors, with the Z0 a probe gives where the tool waits), `commands.spots.test.ts` (every kind of start, piece, zero and history in one table), `commands.cut-since.test.ts`, `commands.moved-zero.test.ts`, `src/main/persistence/cut-ledger.test.ts`.
 
 ### Operation status
 

@@ -118,16 +118,17 @@ describe('the Z0 of the drill after the facing and the pocket (DF1692)', () => {
         expect(expectOk(await probe(t))).toBeCloseTo(top - 1, 2)
       } else {
         noSpot(tc)
-        // over the pocket: probed there the drill goes 3 mm too deep, so it is not on one word
+        // over the pocket: probed there the drill goes 3 mm too deep, so it asks first
         expect(tc.away).toBe(true)
         const refused = await probe(t)
-        expect(refused.unwrapErr().message).toMatch(/waits over its last cut.*Facing 1 floor/)
+        expect(refused.unwrapErr().message).toMatch(/not known to be over Facing 1 floor/)
         expect(t.status().workZero[2]).toBeCloseTo(top, 3)
         expect(expectOk(await probe(t, { overSurface: true }))).toBeCloseTo(top - 4, 2)
         // (the floor is higher: up first)
         await jogTo(t, 85, 50, 20)
-        expect(wait(t).away).toBeUndefined()
-        expect(expectOk(await probe(t))).toBeCloseTo(top - 1, 2)
+        // (nor does it know that this is the floor)
+        expect(wait(t).away).toBe(true)
+        expect(expectOk(await probe(t, { overSurface: true }))).toBeCloseTo(top - 1, 2)
       }
       await stop(t, r)
     },
@@ -152,6 +153,25 @@ describe('the Z0 of the drill after the facing and the pocket (DF1692)', () => {
     await atDrill(t, r)
     noSpot(wait(t))
     expect(wait(t).away).toBe(true)
+    await stop(t, r)
+  }, 120_000)
+
+  it('jogged off the spot it asks, also before the next report; back on it, it goes down', async () => {
+    const { t } = await faced()
+    const r = await begin(t, { piece: 'new', ...FIRST })
+    await atDrill(t, r)
+    const { at } = wait(t)
+    const top = t.status().workZero[2]
+    const { wpos } = t.status()
+    const by = [50 - wpos[0], 30 - wpos[1], 0]
+    expectOk(await t.run('run.machine.jog', { by, feed: 3000 }, ui))
+    // at once, over the pocket: refused by whoever knows first where the tool is
+    expect((await probe(t).catch(() => undefined))?.isOk()).not.toBe(true)
+    expect(await waitFor(() => wait(t).away === true && t.status().state === 'Idle')).toBe(true)
+    expect(t.status().workZero[2]).toBeCloseTo(top, 3)
+    await jogTo(t, at![0], at![1])
+    expect(wait(t).away).toBeUndefined()
+    expect(expectOk(await probe(t))).toBeCloseTo(top - 1, 2)
     await stop(t, r)
   }, 120_000)
 

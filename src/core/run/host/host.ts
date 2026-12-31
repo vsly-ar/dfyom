@@ -31,6 +31,7 @@ import {
   REALTIME,
   type RealtimeCommand,
   type HeadWait,
+  atSpot,
   type PhaseChange,
   type RunPhase,
   STILL_STATES,
@@ -2513,8 +2514,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.job !== undefined && c.job.phase !== 'toolChange')
       return stateError('cannot probe during a run', state)
     if (state !== 'Idle') return stateError(`cannot probe in state ${state}`, state)
-    const s = c.sender.status
+    const s = a.at === undefined ? c.sender.status : await c.sender.freshStatus()
     if (s === undefined) return stateError('no status report yet', state)
+    if (a.at !== undefined && (machineState(c) !== 'Idle' || !atSpot(a.at, s.wpos)))
+      return stateError('the tool does not stand at the touch-off spot', machineState(c))
     if (c.emulator !== undefined && c.sim !== undefined) {
       // DF227 SM5: the plate lies on the simulated stock as cut, on the highest material under
       // the tool (a pocket floor reads the floor); SM5b: nothing under it (beside the stock, over

@@ -1557,12 +1557,12 @@ export const runMachineProbeZ = defineCommand({
     contact: Vec3Schema.describe('Contact, MPos mm'),
   }),
   async run(_doc, args, ctx) {
-    // DF1692: straight down there is the floor of the last cut
+    // DF1692: straight down there may be the floor of any cut
     const wait = ctx.services.machine?.status().job?.toolChange
     if (wait?.away === true && args.overSurface !== true)
       return fail(
         'run.state',
-        `the tool waits over its last cut: jog it over ${wait.surface ?? 'the uncut stock top'} first (or overSurface true if it is there)`,
+        `the tool is not known to be over ${wait.surface ?? 'the uncut stock top'}: jog it there first, then pass overSurface true`,
         { where: 'run.machine.probeZ' },
       )
     const r = await actStoppable(
@@ -1570,6 +1570,7 @@ export const runMachineProbeZ = defineCommand({
       {
         kind: 'probeZ',
         plateThickness: args.plateThickness,
+        ...(wait?.at === undefined || args.overSurface === true ? {} : { at: wait.at }),
         ...(args.maxTravel === undefined ? {} : { maxTravel: args.maxTravel }),
         feed: args.feed ?? PROBE_DEFAULTS.feed,
         slowFeed: args.slowFeed ?? PROBE_DEFAULTS.slowFeed,

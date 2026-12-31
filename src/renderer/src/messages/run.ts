@@ -996,11 +996,11 @@ export const runMessages = {
     confirmDescription: (thickness: string, surface?: string) =>
       `Put the touch plate on ${surface ?? 'the stock'} under the bit and the clip on the bit. The spindle must be off. The bit moves down from where it is until it touches the plate (homed: at most to the bottom of the Z travel), backs off and touches it again slowly. Plate thickness: ${thickness}.`,
     confirm: 'Probe',
-    /** DF1692: the tool waits over its last cut, not over the surface (`ToolChangeInfo.away`). */
-    overCut: {
-      title: 'Probe Z over the last cut?',
+    /** DF1692: the tool is not known to be over the surface (`ToolChangeInfo.away`). */
+    away: {
+      title: 'Probe Z here?',
       description: (surface: string) =>
-        `The tool was not moved since its last cut, so it is probably not over ${surface}. Z0 then comes out lower, and the next tool cuts that much too deep. Jog it there first.`,
+        `Jog over ${surface} first. Over a cut Z0 comes out lower, and the next tool cuts that much too deep.`,
       confirm: 'It is over it: probe',
     },
     /** v0.5 RV3: Test probe (docs/modes/run-probing.md#test-probe-rv3). */
@@ -3296,7 +3296,7 @@ export const runMessages = {
       air = false,
       /** DF978: the place on the stock top, as the plan knows it (with no `surface`). */
       top?: TopPlace,
-      /** DF1692: the tool still stands over its last cut, and no spot is known to move to. */
+      /** DF1692: the tool is not known to be over the surface (`ToolChangeInfo.away`). */
       away = false,
     ): StepCard[] => [
       ...(setter?.mode === 'measure'
@@ -3322,8 +3322,8 @@ export const runMessages = {
         ? [
             {
               bold: `Jog over ${surface ?? overTop(top)}`,
-              rest: ' · the tool is over its last cut',
-              info: 'No spot is known for certain on this piece, so the program did not move the tool to one. Touched off where it stands, Z0 is the floor of that cut, or whatever else lies there.',
+              rest: spot === undefined ? ' · no spot is known' : ` · at ${spot}`,
+              info: `${spot === undefined ? 'No spot is known for certain on this piece, so the program does not move the tool to one' : 'The tool does not stand at the spot'}. Touched off over a cut, Z0 is that cut’s floor, and the next tool cuts that much too deep.`,
             },
           ]
         : []),

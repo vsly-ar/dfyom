@@ -26,6 +26,7 @@ import {
   ok,
   renderRun,
   tabTo,
+  touchProbe,
   TWO_PASSES,
 } from './run-mode.fixture'
 import { PRIMARY_KEY_ARM_MS } from '../../ui/Dialog/primary-key'
@@ -941,6 +942,13 @@ describe('Run mode', () => {
     )
     expect(prompt).toHaveTextContent(/Put the touch plate on the stock top/)
     await expectNoAxeViolations()
+    // DF1692: nothing says where the tool stands: Probe Z asks
+    touchProbe(t)
+    await t.user.click(within(prompt).getByRole('button', { name: 'Probe Z' }))
+    const asks = await screen.findByRole('alertdialog', { name: 'Probe Z here?' })
+    expect(t.callsOf('run.machine.probeZ')).toEqual([])
+    await t.user.click(within(asks).getByRole('button', { name: 'It is over it: probe' }))
+    expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10, overSurface: true }])
   })
 
   // docs/architecture/grbl.md#tool-change-position-hardening-df166

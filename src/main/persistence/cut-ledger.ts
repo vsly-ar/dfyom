@@ -68,14 +68,9 @@ export async function openCutLedgerStore(o: {
 
   return {
     found,
-    save({ format, records, last, ended }) {
+    save(ledger) {
       const queued = next !== undefined
-      next = {
-        format,
-        records,
-        ...(last === undefined ? {} : { last }),
-        ...(ended === undefined ? {} : { ended }),
-      }
+      next = ledger
       if (queued) return
       tail = tail.then(async () => {
         const l = next

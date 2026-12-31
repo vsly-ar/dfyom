@@ -44,7 +44,7 @@ import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
 import { planPartName, planStockSize } from '../plan/model'
 import { iso, TurnPicture } from '../plan/TurnPicture'
 import { turnFromPrevious } from '../../../../core/plan/setup-header'
-import { runMessages, runTip, topPlaceText, type SetupZero } from '../../messages/run'
+import { overTop, runMessages, runTip, topPlaceText, type SetupZero } from '../../messages/run'
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
@@ -431,6 +431,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                 hint={false}
                 inline
                 {...(top === undefined ? {} : { surface: topPlaceText(top, undefined) })}
+                askOver={overTop(top)}
                 onProbe={(t, over) => void a.probeZ(t, over)}
               />
             </div>

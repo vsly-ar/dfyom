@@ -7,6 +7,7 @@ import {
   cutBy,
   NO_CUTS,
   recordOfPlan,
+  UNCUT,
   withJournal,
   withRecord,
   type CutLedger,
@@ -25,8 +26,10 @@ const record = (planId: string, jobId: string, hash = 'h'): OperationRecord => (
   plan: { planId, setupId: 's1' },
   real: true,
 })
+const job = { jobId: 'j2', name: 'Plan B' }
+const ran = { setupId: 's1', hash: 'h', zero: [-450, -430], homed: true } as const
 const ledger: CutLedger = withRecord(
-  cutBy(withRecord(NO_CUTS, record('a', 'j1')), { jobId: 'j2', name: 'Plan B' }),
+  cutBy(withRecord(UNCUT, record('a', 'j1')), job, ran),
   record('b', 'j2'),
 )
 
@@ -39,6 +42,27 @@ it('comes back as saved, the latest of several, and what cut last', async () => 
   expect((await open()).found).toEqual(ledger)
   expect(ledger.records.map((r) => r.plan?.planId)).toEqual(['b', 'a'])
   expect(ledger.last).toEqual({ jobId: 'j2', name: 'Plan B' })
+})
+
+it('keeps what cut the piece, and that its zero moved since', async () => {
+  const store = await open()
+  store.save({ ...ledger, moved: true })
+  await store.flush()
+  const { piece, moved } = (await open()).found!
+  expect(piece).toEqual([{ jobId: 'j2', ...ran }])
+  expect(moved).toBe(true)
+})
+
+it('something else than a plan cut the piece: not known, also after a plan’s next run', async () => {
+  const other = cutBy(ledger, { jobId: 'j3', name: 'part.nc' }, undefined)
+  expect(other.piece).toBeUndefined()
+  expect(cutBy(other, job, ran).piece).toBeUndefined()
+  // nor with a run in the journal that it has not seen
+  expect(withJournal(ledger, { jobId: 'j4', name: 'Plan B' }, undefined).piece).toBeUndefined()
+  expect(withJournal(ledger, job, undefined).piece).toHaveLength(1)
+  // an older version wrote it: what ran before is not known
+  const { piece: _piece, ...old } = ledger
+  expect(cutBy(old, job, ran).piece).toBeUndefined()
 })
 
 it.each(['', '{', '{"format":2,"records":[]}'])(
@@ -101,5 +125,6 @@ it('a run only the journal knows (an older version of the app) cut after all oth
   const same = withJournal(ledger, { jobId: 'j2', name: 'Plan B' }, record('b', 'j2'))
   expect(same.records).toEqual(ledger.records)
   // a file's
-  expect(withJournal(ledger, run, undefined)).toEqual({ ...ledger, last: run })
+  const { piece: _piece, ...rest } = ledger
+  expect(withJournal(ledger, run, undefined)).toEqual({ ...rest, last: run })
 })

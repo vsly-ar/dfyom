@@ -526,7 +526,7 @@ export class RunRecorder {
   setOperationRecord(record: OperationRecord): boolean {
     const due = !sameStatuses(this.journal.operations, record)
     // DF1692: the ledger's to say (cut-ledger.ts); older versions refuse the field
-    const { zeroMoved: _moved, otherCuts: _other, ...own } = record
+    const { zeroMoved: _moved, ...own } = record
     this.journal = { ...this.journal, operations: structuredClone(own) }
     return due
   }
