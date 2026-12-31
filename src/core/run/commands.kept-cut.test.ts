@@ -230,7 +230,7 @@ describe('beside a stopped plan cut', () => {
     const r = await t.client.startJob(
       'refused',
       { lines: ['G21'], sections: [] },
-      { progress: () => {}, phase: () => {} },
+      { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) },
       { workZero: [1, 2, 3], machineKey: t.client.machineKey! },
       { file: { name: 'plate.nc', path: FILE } },
     )

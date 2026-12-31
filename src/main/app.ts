@@ -76,6 +76,7 @@ import {
   type WindowStart,
 } from './window-state'
 import { APP_VERSION } from './version'
+import { createWindowInput } from './window-input'
 import { WORKER_ENTRY_PATH } from './workers/bundled'
 import { SCRIPT_ENTRY_PATH } from './script/bundled'
 import { createScriptSandbox } from './script/node'
@@ -400,6 +401,7 @@ void app.whenReady().then(async () => {
   let trustSetup = (): boolean => false
   // DF1532: the setting "Experimental"
   let experimental = (): boolean => false
+  const windowInput = createWindowInput()
   const machine: MachineClient = createMachineClient({
     factory: utilityHostFactory(MACHINE_UTILITY_ENTRY_PATH),
     log,
@@ -454,6 +456,7 @@ void app.whenReady().then(async () => {
     region2d: region2dPort,
     trustSetup: () => trustSetup(),
     experimental: () => experimental(),
+    inputHeard: windowInput.heard,
     sandbox: createScriptSandbox({ entryPath: SCRIPT_ENTRY_PATH }),
   })
   if (created.isErr()) {

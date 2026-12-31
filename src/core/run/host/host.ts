@@ -276,6 +276,8 @@ interface Job {
    * `op.aborted` instead of streaming (docs/modes/run-v0.1.md#review-of-39).
    */
   stopRequested: boolean
+  /** DF1731: main's answer to `jobReady`. */
+  go?: boolean
   /** Settles when the start has streamed or refused. */
   readonly checked: Promise<void>
   /** DF234 LZ3: the machine's laser, for a program with head changes. */
@@ -4086,42 +4088,59 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       }
       return s
     }
-    const fresh = await standing()
-    if (fresh === undefined)
-      return refuse(fail('machine.connection', 'no status report before the start', { where }))
-    if (fresh.state !== 'Idle')
-      return refuse(stateError(`the machine is ${fresh.state}, not Idle`, fresh.state))
-    if (!c.homed) return refuse(stateError('the machine is not homed', fresh.state))
-    // DF143: backed off a limit switch: steps may be lost, home again before cutting
-    if (c.positionUnverified === true)
-      return refuse(
-        fail('run.state', 'the position is unverified after a hard limit: home the machine first', {
-          where,
-          data: { state: fresh.state },
-          issues: [{ path: [], rule: 'positionUnverified', message: 'home the machine first' }],
-        }),
+    const check = async (): Promise<AppResult<SenderStatus>> => {
+      const fresh = await standing()
+      if (fresh === undefined)
+        return fail('machine.connection', 'no status report before the start', { where })
+      if (fresh.state !== 'Idle')
+        return stateError(`the machine is ${fresh.state}, not Idle`, fresh.state)
+      if (!c.homed) return stateError('the machine is not homed', fresh.state)
+      // DF143: backed off a limit switch: steps may be lost, home again before cutting
+      if (c.positionUnverified === true)
+        return fail(
+          'run.state',
+          'the position is unverified after a hard limit: home the machine first',
+          {
+            where,
+            data: { state: fresh.state },
+            issues: [{ path: [], rule: 'positionUnverified', message: 'home the machine first' }],
+          },
+        )
+      // DF1205: before the zero is read: a program starts from its own modes
+      const modes = await modesNow(c, stopped)
+      if (modes.isErr()) return Err(modes.unwrapErr().withContext(where))
+      const wz = await readWorkZero(c)
+      if (wz.isErr()) return Err(wz.unwrapErr())
+      // DF1205: the program knows G54 only: G92 or a tool length would shift the whole cut
+      const offset = noWorkOffset(c.sender.workOffset, fresh.state, where)
+      if (offset.isErr()) return Err(offset.unwrapErr())
+      if (
+        wz.unwrap().some((v, i) => Math.abs(v - (expect.workZero[i] ?? Number.NaN)) > ZERO_KEPT_MM)
       )
-    // DF1205: before the zero is read: a program starts from its own modes
-    const modes = await modesNow(c, stopped)
-    if (modes.isErr()) return refuse(Err(modes.unwrapErr().withContext(where)))
-    const wz = await readWorkZero(c)
-    if (wz.isErr()) return refuse(Err(wz.unwrapErr()))
-    // DF1205: the program knows G54 only: G92 or a tool length would shift the whole cut
-    const offset = noWorkOffset(c.sender.workOffset, fresh.state, where)
-    if (offset.isErr()) return refuse(Err(offset.unwrapErr()))
-    if (wz.unwrap().some((v, i) => Math.abs(v - (expect.workZero[i] ?? Number.NaN)) > ZERO_KEPT_MM))
-      return refuse(
-        mismatch('workZeroChanged', 'the work zero changed after the program was checked', {
+        return mismatch('workZeroChanged', 'the work zero changed after the program was checked', {
           expected: [...expect.workZero],
           actual: [...wz.unwrap()],
-        }),
-      )
-    // DF1731: a jog GRBL had not taken at the first report has begun by now: `$#` came after it
-    const still = await standing()
-    if (still === undefined)
-      return refuse(fail('machine.connection', 'no status report before the start', { where }))
-    if (still.state !== 'Idle')
-      return refuse(stateError(`the machine is ${still.state}, not Idle`, still.state))
+        })
+      // DF1731: a jog GRBL had not taken at the first report has begun by now: `$#` came after it
+      const still = await standing()
+      if (still === undefined)
+        return fail('machine.connection', 'no status report before the start', { where })
+      if (still.state !== 'Idle')
+        return stateError(`the machine is ${still.state}, not Idle`, still.state)
+      return Ok(still)
+    }
+    const first = await check()
+    if (first.isErr()) return refuse(first)
+    // DF1731: taking the program kept main busy, so a stop pressed meanwhile may still be on its way:
+    // main hears what was pressed and says go, behind every stop in this channel
+    post({ type: 'jobReady', jobId })
+    while (job.go === undefined && !stopped() && c.job === job && conn === c)
+      await new Promise<void>((resolve) => void timers.setTimeout(resolve, JOG_LOOK_MS))
+    if (job.go === false) return refuse(fail('op.aborted', 'stopped while starting', { where }))
+    // that took a while: what was checked must still hold
+    const last = stopped() ? first : await check()
+    if (last.isErr()) return refuse(last)
+    const still = last.unwrap()
     if (c.job !== job || conn !== c)
       return refuse(fail('run.busy', 'the start was overtaken', { where }))
     if (stopped()) return refuse(fail('op.aborted', 'stopped while starting', { where }))
@@ -5270,6 +5289,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           m.zeroTool,
           m.zeroFrom,
         )
+      case 'jobGo':
+        if (conn?.job?.jobId === m.jobId) conn.job.go = m.go
+        return Ok(undefined)
       case 'laserStep':
         return laserStep(m.jobId, m.n, m.step, m.fire)
       case 'jobControl':

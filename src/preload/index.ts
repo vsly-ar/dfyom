@@ -54,6 +54,15 @@ function on<T>(channel: string, listener: (value: T) => void): () => void {
   return () => void ipcRenderer.removeListener(channel, handler)
 }
 
+/**
+ * DF1731: main asks whether what was pressed so far was handled. Answered in a later task, so behind
+ * the calls of every click and key before it; a message, since timers are slowed in a hidden window.
+ * Doc: docs/modes/run.md#stopped-before-its-first-line-df1731
+ */
+const later = new MessageChannel()
+later.port1.onmessage = (e: MessageEvent) => ipcRenderer.send(IPC.inputHeard, e.data)
+on<unknown>(IPC.inputHeard, (n) => later.port2.postMessage(n))
+
 const level = flagValue(process.argv, RENDERER_LOG_LEVEL_ARG)
 
 /** The settings main passed at window creation (validated by main; JSON, URI-encoded). */

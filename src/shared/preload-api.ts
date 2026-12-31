@@ -242,6 +242,8 @@ export const IPC = {
    * it; hardening DF335, docs/conventions/ui.md#canvas-zoom-df335).
    */
   canvasZoomTarget: 'dfyom:canvas.zoomTarget',
+  /** DF1731: main asks a window for a sign of life, the preload answers. */
+  inputHeard: 'dfyom:input.heard',
   /** Main → renderer: a canvas zoom key main took from the interface zoom (`CanvasZoom`). */
   canvasZoom: 'dfyom:canvas.zoom',
   /**

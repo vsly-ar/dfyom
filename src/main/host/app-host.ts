@@ -140,6 +140,8 @@ export interface AppHostOptions {
    * absent: not. Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
    */
   readonly trustSetup?: () => boolean
+  /** A window's sign of life (`Services.inputHeard`); absent: no windows. */
+  readonly inputHeard?: NonNullable<Services['inputHeard']>
   /** The Experimental setting, read at every call (`Services.experimental`); absent: off. */
   readonly experimental?: () => boolean
   /** Defaults: storage under `appData`, library under `<appData>/library`. */
@@ -392,6 +394,7 @@ class Host implements AppHost {
           workers: o.workers,
           library,
           ...(o.machine === undefined ? {} : { machine: o.machine }),
+          ...(o.inputHeard === undefined ? {} : { inputHeard: o.inputHeard }),
           ...(o.gcodeFiles === undefined ? {} : { gcodeFiles: o.gcodeFiles }),
         },
         ...this.common(),
@@ -715,6 +718,7 @@ class Host implements AppHost {
       ...(this.o.experimental === undefined ? {} : { experimental: this.o.experimental }),
       project: session,
       ...(this.o.machine === undefined ? {} : { machine: this.o.machine }),
+      ...(this.o.inputHeard === undefined ? {} : { inputHeard: this.o.inputHeard }),
       ...(this.o.exportFiles === undefined ? {} : { exportFiles: this.o.exportFiles }),
       ...(this.o.gcodeFiles === undefined ? {} : { gcodeFiles: this.o.gcodeFiles }),
       ...(this.o.sourceFiles === undefined ? {} : { sourceFiles: this.o.sourceFiles }),

@@ -31,7 +31,13 @@ function harness(throttleMs = 100, serial?: SerialPorts, opts: { loaded?: boolea
   let disconnected = 0
   runMachineHost(
     {
-      post: (m) => out.push(expectOk(parseWith(HostMessage, structuredClone(m), 'test'))),
+      post: (m) => {
+        const message = expectOk(parseWith(HostMessage, structuredClone(m), 'test'))
+        out.push(message)
+        // DF1731: main lets a checked program begin
+        if (message.type === 'jobReady')
+          toHost({ type: 'jobGo', requestId: 'go', jobId: message.jobId, go: true })
+      },
       onMessage: (l) => (toHost = l),
     },
     {

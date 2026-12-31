@@ -250,7 +250,7 @@ describe('auto-reconnect on the loopback port', () => {
       await c.client.startJob(
         'job-1',
         program,
-        { progress: () => {}, phase: () => {} },
+        { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) },
         { workZero: c.client.status().workZero, machineKey: 'k' },
       ),
     )
@@ -411,7 +411,7 @@ describe('"Simulate a lost connection" on the virtual machine', () => {
       await client.startJob(
         'job-1',
         program,
-        { progress: () => {}, phase: () => {} },
+        { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) },
         { workZero: client.status().workZero, machineKey: 'k' },
       ),
     )
@@ -486,7 +486,7 @@ describe('the recovery record on the virtual machine (DF129 RC5)', () => {
       await client.startJob(
         'job-1',
         program,
-        { progress: () => {}, phase: () => {} },
+        { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) },
         { workZero: client.status().workZero, machineKey: 'k' },
         about,
       ),
@@ -542,7 +542,7 @@ describe('the recovery record on the virtual machine (DF129 RC5)', () => {
       await client.startJob(
         'job-2',
         program,
-        { progress: () => {}, phase: () => {} },
+        { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) },
         { workZero: client.status().workZero, machineKey: 'k' },
         about,
       ),
@@ -926,7 +926,7 @@ describe('the tool setter reference across reconnect and recovery (DF172 TS3)', 
       await client.startJob(
         'job-1',
         cut,
-        { progress: () => {}, phase: () => {} },
+        { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) },
         { workZero: client.status().workZero, machineKey: 'k' },
       ),
     )
@@ -977,7 +977,7 @@ describe('the tool setter reference across reconnect and recovery (DF172 TS3)', 
       await client.startJob(
         'job-2',
         resume,
-        { progress: () => {}, phase: () => {} },
+        { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) },
         { workZero: client.status().workZero, machineKey: 'k' },
       ),
     )

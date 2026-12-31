@@ -2927,6 +2927,13 @@ export class MachineClient implements MachineService {
     this.takeEdits()
   }
 
+  /** DF1731: the host waits with a checked program: an answer always, or it waits for good. */
+  private async answerReady(jobId: string): Promise<void> {
+    const job = this.job?.jobId === jobId ? this.job : undefined
+    const go = job !== undefined && (await job.listener.go())
+    await this.request({ type: 'jobGo', requestId: '', jobId, go: go && this.job === job })
+  }
+
   /** DF1731: the start the host has not answered yet. */
   private starting: { readonly jobId: string; readonly over: Promise<unknown> } | undefined
 
@@ -3525,6 +3532,9 @@ export class MachineClient implements MachineService {
           this.journal(this.recorder(m.jobId)?.progress(m.done, this.now()) === true)
           this.job.listener.progress({ done: m.done, total: m.total, label: m.label })
         }
+        return
+      case 'jobReady':
+        void this.answerReady(m.jobId)
         return
       case 'phase': {
         if (this.job?.jobId === m.jobId && WAIT_OR_STREAM.includes(m.phase))

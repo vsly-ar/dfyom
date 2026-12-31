@@ -254,6 +254,7 @@ async function startQuickCut(
     {
       progress: (q) => ctx.progress({ done: q.done, total: q.total, label: q.label }),
       phase: (q) => pause.phase(q),
+      go: pause.go,
     },
     { workZero, machineKey: m.machineKey ?? '' },
   )

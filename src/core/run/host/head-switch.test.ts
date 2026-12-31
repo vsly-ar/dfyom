@@ -195,7 +195,7 @@ async function start(c: { client: MachineClient }, lines: readonly string[], id 
   const r = await c.client.startJob(
     id,
     program(lines),
-    { progress: () => {}, phase: () => {} },
+    { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) },
     {
       workZero: c.client.status().workZero,
       machineKey: c.client.machineKey ?? '',

@@ -372,6 +372,11 @@ export function closedStatus(timeScale: TimeScale = 1): RunStatus {
 }
 
 export interface JobListener {
+  /**
+   * DF1731: the host has the program and has checked it: whether it may begin. Answered once
+   * everything pressed until then was heard (`RunPause.go`).
+   */
+  readonly go: () => Promise<boolean>
   readonly progress: (p: { done: number; total: number; label: string }) => void
   readonly phase: (p: {
     phase: (typeof RUN_PHASES)[number]

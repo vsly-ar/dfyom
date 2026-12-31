@@ -534,6 +534,7 @@ async function buildAndStart(
     {
       progress: (p) => ctx.progress({ done: p.done, total: p.total, label: p.label }),
       phase: (p) => pause.phase(p),
+      go: pause.go,
     },
     { workZero, machineKey },
   )

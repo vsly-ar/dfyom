@@ -64,6 +64,7 @@ describe('machine host in worker_threads', () => {
         { lines: e.lines, sections: [] },
         {
           progress: () => {},
+          go: () => Promise.resolve(true),
           phase: (p) => {
             phases.push(p.phase)
             if (p.phase === 'toolChange' && p.toolChange !== undefined)
@@ -95,6 +96,35 @@ describe('machine host in worker_threads', () => {
     expect(c.status().connection.state).toBe('closed')
   })
 
+  it('main busy from the handover on: a stop it sends then is ahead of the go (DF1731)', async () => {
+    const { c, logs } = client()
+    const info = expectOk(
+      await c.connect({
+        kind: 'virtual',
+        settings: settings(),
+        homing: true,
+        timeScale: 'max',
+        machineKey: 'key',
+        prepare: { workZero: WORK_ZERO },
+      }),
+    )
+    expect(info.homed).toBe(true)
+    const program = ['G21 G91', ...Array.from({ length: 60_000 }, () => 'G1 X0.1 F600')]
+    const start = c.startJob(
+      'job-1',
+      { lines: program, sections: [] },
+      { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) },
+      { workZero: WORK_ZERO, machineKey: 'key' },
+    )
+    // the host has the program and has long checked it; nothing of main runs until now
+    for (const until = performance.now() + 1500; performance.now() < until;);
+    void c.controlJob('job-1', 'stop')
+    expectErrCode(await start, 'op.aborted')
+    await new Promise((r) => setTimeout(r, 200))
+    expect(logs.some((l) => l.msg === 'job started')).toBe(false)
+    expect(c.status()).toMatchObject({ state: 'Idle' })
+  })
+
   it('a host crash fails the job with machine.connection; the next connect starts a fresh host', async () => {
     const { c, handles } = client()
     expectOk(
@@ -112,6 +142,7 @@ describe('machine host in worker_threads', () => {
         { lines: ['G21 G91', 'G1 X-300 F600'], sections: [] },
         {
           progress: () => {},
+          go: () => Promise.resolve(true),
           phase: () => {},
         },
         { workZero: [0, 0, 0], machineKey: 'key' },

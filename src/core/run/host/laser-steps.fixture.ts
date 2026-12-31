@@ -141,7 +141,7 @@ export async function rig(
     const r = await client.startJob(
       'job',
       { lines: [...lines], sections: [] },
-      { progress: () => {}, phase: () => {} },
+      { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) },
       {
         workZero: client.status().workZero,
         machineKey: client.machineKey ?? '',

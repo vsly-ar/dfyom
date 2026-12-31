@@ -8,6 +8,7 @@ import { fail, Ok, type AppResult } from '../../shared/result'
 import { createDispatcher } from '../commands/dispatcher'
 import { createInProcessWorkers } from '../commands/jobs'
 import { createAppRegistry } from '../commands/registry'
+import type { Source } from '../commands/context'
 import { agentSource, fakeIds, uiSource } from '../commands/testing'
 import { libraryInput, machineValues } from '../library/library.fixture'
 import { planSetup, type PlanSetup } from '../plan/plan.fixture'
@@ -135,6 +136,8 @@ export async function setup(
     evaluated?: () => boolean
   } = {},
 ) {
+  /** DF1731: the window that starts a run; `heard`: its sign of life (none: no window). */
+  const window: { heard?: (source: Source) => Promise<void> | undefined } = {}
   const s: PlanSetup =
     opts.made?.s ?? (await planSetup(opts.part === undefined ? {} : { part: false }))
   const machineId = opts.made?.machineId ?? s.machineId
@@ -240,6 +243,7 @@ export async function setup(
     revision: s.d.revision,
     ids: fakeIds(),
     services: {
+      inputHeard: (source) => window.heard?.(source),
       workers: createInProcessWorkers(
         opts.region2d === true ? { region2d: () => Ok(region2d) } : {},
       ),
@@ -280,6 +284,7 @@ export async function setup(
     planId,
     d,
     client,
+    window,
     run,
     status,
     job,

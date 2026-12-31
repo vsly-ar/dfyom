@@ -1121,6 +1121,11 @@ export const MainMessage = z.discriminatedUnion('type', [
     /** DF234 LZ5: the program is this calibration test (docs/modes/run-laser-calibration.md). */
     laserTest: z.enum(LASER_JOBS).exactOptional(),
   }),
+  /**
+   * DF1731: the answer to `jobReady`: whether the checked program may begin. In the channel behind
+   * every stop asked for before it (docs/modes/run.md#stopped-before-its-first-line-df1731).
+   */
+  request('jobGo', { jobId: Id, go: z.boolean() }),
   /** DF234 LZ4: a step before Start laser; Frame and Focus check answer once they move. */
   request('laserStep', {
     jobId: Id,
@@ -1202,6 +1207,8 @@ export const HostMessage = z.discriminatedUnion('type', [
     type: z.literal('headSettings'),
     settings: z.record(z.string(), Num),
   }),
+  /** DF1731: the program of a start is taken and checked; nothing is sent before `jobGo`. */
+  z.object({ type: z.literal('jobReady'), jobId: Id }),
   z.object({ type: z.literal('jobEnd'), jobId: Id, result: ResultWireSchema }),
   /** Hardening DF227 SM4: the simulated stock's changed tiles (docs/modes/run-simulation.md#where-it-runs). */
   z.object({ type: z.literal('simTiles'), tiles: SimTilesSchema }),

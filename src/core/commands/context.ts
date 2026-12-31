@@ -121,6 +121,11 @@ export interface Services {
    */
   readonly machine?: MachineService
   /**
+   * Answers once the window this source is has handled what was pressed in it so far (DF1731,
+   * docs/modes/run.md#stopped-before-its-first-line-df1731); undefined: it is no window.
+   */
+  readonly inputHeard?: (source: Source) => Promise<void> | undefined
+  /**
    * Reads external gCode files for a run (DF93, docs/modes/run.md#run-an-external-g-code-file-df93);
    * absent = `run.job.start { file }` fails.
    */

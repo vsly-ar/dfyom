@@ -4,7 +4,7 @@
 // never a real port. Spec: docs/modes/run.md#stopped-before-its-first-line-df1731
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AppResult } from '../../shared/result'
-import { expectOk } from '../../shared/testing/result'
+import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { testStock } from '../design/design.fixture'
 import { laserPlan } from '../plan/laser-marks.fixture'
 import { planSetup } from '../plan/plan.fixture'
@@ -128,7 +128,15 @@ const STOPS: Readonly<Record<string, Stop>> = {
   'the cable pulled': (t) => port(t).unplug(),
 }
 /** When the stop comes; from `$G` on in the host's checks, the last while it asks whether the machine still stands. */
-const MOMENTS = ['with the click', 'preparing', '$G', '$#', '$# answered', '$# and on'] as const
+const MOMENTS = [
+  'with the click',
+  'preparing',
+  '$G',
+  '$#',
+  '$# answered',
+  '$# and on',
+  'in the slow window',
+] as const
 type Moment = (typeof MOMENTS)[number]
 
 const LAG = 15
@@ -160,6 +168,12 @@ async function stopped(t: T, start: readonly [string, object], moment: Moment, s
       else now()
       return undefined
     }
+  // main was busy: the click is handled only now, and the window answers behind it
+  if (moment === 'in the slow window')
+    t.window.heard = async () => {
+      await sleep(300)
+      now()
+    }
   began()
   if (moment === 'with the click') now()
   const jobId = await id
@@ -175,6 +189,7 @@ async function stopped(t: T, start: readonly [string, object], moment: Moment, s
   await sleep(60)
   p.answer = undefined
   p.lagMs = 0
+  delete t.window.heard
   return { r, done, sent: lines(t, from) }
 }
 
@@ -250,6 +265,68 @@ describe.each(KINDS)('$name', ({ make }) => {
     },
     180_000,
   )
+})
+
+describe('the checked program waits for the go (DF1731)', () => {
+  const run = async (t: T, source = ui) => {
+    const from = port(t).written.length
+    const { jobId } = expectOk(await t.run('run.job.start', { file: FILE }, source)) as {
+      jobId: string
+    }
+    const out = () => lines(t, from).filter((l) => !ASKED.test(l))
+    return { jobId, result: t.d.job(jobId).unwrap().result, out }
+  }
+
+  it('a feed hold in the slow window stops it too', async () => {
+    const t = await connected()
+    t.window.heard = async () => {
+      await sleep(300)
+      void t.client.machine({ kind: 'feedHold' })
+    }
+    const { result, out } = await run(t)
+    expectErrCode(await result, 'op.aborted')
+    expect(out()).toEqual([])
+  })
+
+  it('a Pause in the slow window holds it before its first line; Resume lets it go', async () => {
+    const t = await connected()
+    let id = ''
+    t.window.heard = async () => {
+      await sleep(300)
+      void t.run('job.pause', { jobId: id }, ui)
+    }
+    const { jobId, result, out } = await run(t)
+    id = jobId
+    await sleep(900)
+    expect(out()).toEqual([])
+    expect(expectOk(t.d.query('job.get', { jobId }, ui)).value).toMatchObject({ state: 'paused' })
+    expectOk(await t.run('job.resume', { jobId }, ui))
+    expectOk(await result)
+    expect(out()[0]).toBe(FILE_LINES[0])
+  })
+
+  it('a window that never answers holds it up for a second, not for good', async () => {
+    const t = await connected()
+    t.window.heard = () => new Promise<void>(() => {})
+    const { result, out } = await run(t)
+    await sleep(700)
+    expect(out()).toEqual([])
+    expectOk(await result)
+    expect(out()[0]).toBe(FILE_LINES[0])
+  })
+
+  it('a zero moved while it waits: checked again, refused', async () => {
+    const t = await connected()
+    t.window.heard = async () => {
+      const [x, y, z] = t.status().workZero
+      port(t).setWorkZero([x - 5, y, z])
+      await sleep(50)
+    }
+    const { result, out } = await run(t)
+    const e = expectErrCode(await result, 'run.state')
+    expect(e.issues?.[0]?.rule).toBe('workZeroChanged')
+    expect(out()).toEqual([])
+  })
 })
 
 describe('Stop passed on while the start is in flight', () => {
@@ -364,9 +441,9 @@ describe('modes a pendant left', () => {
       const { jobId } = expectOk(await t.run(start[0], start[1], ui)) as { jobId: string }
       expectOk(await t.d.job(jobId).unwrap().result)
       // the zero (`$#`) is read only once G54 is back: with the modes, and again to be compared with
-      // the one the program was checked with; the program comes after both
+      // the one the program was checked with; both once more at the go, and only then the program
       const back = mode === 'G91' ? 'G90' : 'G54'
-      const order = ['$G', back, '$G', '$#', '$#', ...FILE_LINES]
+      const order = ['$G', back, '$G', '$#', '$#', '$G', '$#', ...FILE_LINES]
       expect(lines(t, from).slice(0, order.length)).toEqual(order)
     },
     30_000,
@@ -427,11 +504,22 @@ describe('a held jog let go is no stop', () => {
       await sleep(20)
       jog.release()
       await sleep(20)
-      const { jobId } = expectOk(await t.run('run.job.start', { file: FILE }, ui)) as {
-        jobId: string
+      const start = async () => {
+        const { jobId } = expectOk(await t.run('run.job.start', { file: FILE }, ui)) as {
+          jobId: string
+        }
+        return { jobId, result: t.d.job(jobId).unwrap().result }
       }
-      const { result } = t.d.job(jobId).unwrap()
+      let { jobId, result } = await start()
       expectOk(await jog.sent)
+      const early = await Promise.race([result, waitFor(() => seen.length > 0, 5000)])
+      if (typeof early !== 'boolean') {
+        // a report already said Jog: the start is refused as ever, with nothing sent
+        expect(expectErrCode(early, 'run.state').frames[0]?.data?.['state']).toBe('Jog')
+        expect(seen).toEqual([])
+        expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+        ;({ jobId, result } = await start())
+      }
       expect(await waitFor(() => seen.length > 0, 5000)).toBe(true)
       expect(seen[0]!.state).toBe('Idle')
       // it was cancelled all the same: nowhere near the edge
@@ -486,7 +574,7 @@ describe('a held jog let go is no stop', () => {
 })
 
 describe('everyday starts', () => {
-  it('a file without a stop: asked and sent as before', async () => {
+  it('a file without a stop: checked, checked again at the go, sent as it is', async () => {
     const t = await connected()
     const from = port(t).written.length
     const { jobId } = expectOk(await t.run('run.job.start', { file: FILE }, ui)) as {
@@ -494,7 +582,8 @@ describe('everyday starts', () => {
     }
     expectOk(await t.d.job(jobId).unwrap().result)
     const sent = lines(t, from)
-    expect(sent.slice(0, 2 + FILE_LINES.length)).toEqual(['$G', '$#', ...FILE_LINES])
+    const order = ['$G', '$#', '$G', '$#', ...FILE_LINES]
+    expect(sent.slice(0, order.length)).toEqual(order)
   }, 30_000)
 
   it('the status names no job while the start is checked, the job from its first line on', async () => {

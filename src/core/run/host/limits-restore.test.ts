@@ -170,7 +170,7 @@ describe('a calibration that ends early (DF1680)', () => {
       { kind: 'console', line: 'G0 X-10' },
     ] as MachineAction[])
       expect(ruleOf(await t.act(a))).toBe('limitsPending')
-    const io = { progress: () => {}, phase: () => {} }
+    const io = { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) }
     const job = await t.pumped(
       t.client.startJob('j', program, io, {
         workZero: t.client.status().workZero,

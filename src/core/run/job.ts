@@ -1052,8 +1052,11 @@ export function bindJobAbort(m: MachineService, ctx: JobContext): () => void {
   return () => ctx.signal.removeEventListener('abort', abort)
 }
 
-/** How long a start listens for what was pressed while its program was made (ms; DF1731). */
+/** How long a start listens at least for what was pressed while its program was made (ms; DF1731). */
 const INPUT_HEARD_MS = 100
+/** … and how long at most for its window to answer. */
+const INPUT_LATE_MS = 1000
+const passed = (ms: number) => new Promise<void>((resolve) => void systemTimers.set(resolve, ms))
 
 /**
  * The run job's pause (the `handled` policy, hardening DF82): the job is paused only once nothing
@@ -1074,6 +1077,8 @@ export class RunPause {
   private begun = false
   private settleStart: () => void = () => {}
   private readonly stops: number | undefined
+  /** The host has the program, or is about to. */
+  private handed = false
 
   constructor(
     private readonly m: () => MachineService | undefined,
@@ -1096,20 +1101,37 @@ export class RunPause {
     return this.ctx.onPause({ hold: () => this.hold(), resume: () => this.resume() })
   }
 
-  /**
-   * Just before the stream starts: waits while paused at the gate (an abort ends the wait), then
-   * marks the start in flight. Synchronous from the gate check to the mark, so a pause is either
-   * held at the gate or waits for the start.
-   */
+  /** Before the program goes to the host: waits while paused at the gate (an abort ends the wait). */
   async beforeStart(): Promise<void> {
-    // DF1731: making the program kept the main process busy, and a click or key goes through it: one
-    // on Stop or Pause meanwhile reaches the window, and its command us, only now
-    await new Promise<void>((resolve) => void systemTimers.set(resolve, INPUT_HEARD_MS))
+    await this.atGate()
+    this.handed = true
+    this.ctx.signal.addEventListener('abort', this.abortStart, { once: true })
+  }
+
+  private async atGate(): Promise<void> {
     while (this.gate !== undefined && !this.ctx.signal.aborted)
       await Promise.race([this.gate.wait, aborted(this.ctx.signal)])
+  }
+
+  /**
+   * The host has checked the program and asks whether it may begin (DF1731). Making it and handing
+   * it over kept the main process busy, and clicks and keys go through it: so what was pressed is
+   * heard first, by its window's sign of life, and a Pause holds here. Synchronous from the gate
+   * check to the mark, so a pause is either held at the gate or waits for the start.
+   * Doc: docs/modes/run.md#stopped-before-its-first-line-df1731
+   */
+  readonly go = async (): Promise<boolean> => {
+    await passed(INPUT_HEARD_MS)
+    const heard = this.ctx.services.inputHeard?.(this.ctx.source)
+    if (heard !== undefined) {
+      await Promise.race([heard, passed(INPUT_LATE_MS - INPUT_HEARD_MS)])
+      // a command that arrived with the answer is still being looked at
+      await passed(0)
+    }
+    await this.atGate()
     this.stage = 'starting'
     this.startSettled = new Promise((resolve) => (this.settleStart = resolve))
-    this.ctx.signal.addEventListener('abort', this.abortStart, { once: true })
+    return !this.stopped
   }
 
   /**
@@ -1117,7 +1139,7 @@ export class RunPause {
    * start. From the answer on `bindJobAbort` passes it on.
    */
   private readonly abortStart = (): void => {
-    if (this.stage === 'starting') void this.m()?.controlJob(this.ctx.jobId, 'stop')
+    if (this.handed) void this.m()?.controlJob(this.ctx.jobId, 'stop')
   }
 
   /** The start settled: streaming, or over when it failed (`error`: the host's answer). */
@@ -2399,6 +2421,7 @@ async function checkAndStart(
     {
       progress: (p) => ctx.progress({ done: p.done, total: p.total, label: `${prefix}${p.label}` }),
       phase: (p) => pause.phase(p),
+      go: pause.go,
     },
     { workZero, machineKey, ...(run.at.laserSafety === true ? { laserSafety: true } : {}) },
     about,
@@ -3307,6 +3330,7 @@ async function startFile(
     {
       progress: (p) => ctx.progress({ done: p.done, total: p.total, label: `${prefix}${p.label}` }),
       phase: (p) => pause.phase(p),
+      go: pause.go,
     },
     {
       workZero,

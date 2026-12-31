@@ -333,7 +333,7 @@ describe('the run journal of a real run (loopback)', () => {
       await client.startJob(
         'job-1',
         run,
-        { progress: () => {}, phase: () => {} },
+        { progress: () => {}, phase: () => {}, go: () => Promise.resolve(true) },
         { workZero: client.status().workZero, machineKey: 'k' },
       ),
     )
