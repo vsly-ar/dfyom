@@ -762,7 +762,11 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     /** DF1514: a window's held jog: sent, and going on, only while this lease lives. */
     lease: Id.exactOptional(),
   }),
-  z.object({ kind: z.literal('jogCancel') }),
+  /**
+   * `release`: the end of a held jog (let go, its button disabled, the window left, its lease
+   * over), not a stop someone asked for: a start does not count it (DF1731).
+   */
+  z.object({ kind: z.literal('jogCancel'), release: z.literal(true).exactOptional() }),
   /**
    * DF1230 LS2: the beam over the spindle's place, or back (docs/modes/run-laser.md#over-the-point):
    * jogs in spindle mode with the output proven off, never down; answers `LaserMoveSchema` once the

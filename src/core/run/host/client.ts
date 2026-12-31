@@ -2811,9 +2811,11 @@ export class MachineClient implements MachineService {
 
   /** DF1731: what ended a start besides `stopsAsked`: an alarm, a reset, a connection gone. */
   private halts = 0
+  /** … and the jog cancels in `stopsAsked` that only ended a held jog. */
+  private releases = 0
 
   get startStops(): number {
-    return this.stopsAsked + this.halts
+    return this.stopsAsked - this.releases + this.halts
   }
 
   jogsLost = 0
@@ -2821,6 +2823,7 @@ export class MachineClient implements MachineService {
   private async act(action: MachineAction): AsyncAppResult<unknown> {
     if (action.kind === 'jogCancel' || action.kind === 'feedHold' || action.kind === 'reset')
       this.stopsAsked++
+    if (action.kind === 'jogCancel' && action.release === true) this.releases++
     // DF1675: before it is sent, whether or not the values come out the same
     if (!keptByAction(action)) this.unconfirmZ()
     if (this.conn?.state !== 'open') return this.notConnected()

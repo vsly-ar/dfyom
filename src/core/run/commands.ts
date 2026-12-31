@@ -785,7 +785,14 @@ export const runMachineJogCancel = defineCommand({
   args: Empty,
   result: Done,
   run: async (_doc, _args, ctx) =>
-    (await act(ctx.services, { kind: 'jogCancel' }, 'run.machine.jogCancel')).map(() => ({})),
+    (
+      await act(
+        ctx.services,
+        // under a held jog's lease it is that hold's end (DF1731)
+        { kind: 'jogCancel', ...(ctx.jogLease === undefined ? {} : { release: true }) },
+        'run.machine.jogCancel',
+      )
+    ).map(() => ({})),
 })
 
 export const runWorkZeroSet = defineCommand({

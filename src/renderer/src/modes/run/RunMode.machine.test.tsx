@@ -193,10 +193,25 @@ describe('Run mode', () => {
     // the jog names it, beside its arguments
     const sent = t.bridge.calls.find((c) => c.name === 'run.machine.jog')
     expect(sent).toMatchObject({ jogLease: jogLeases[0]!.id })
+    // and so does the cancel on release: the end of a hold, not a stop (DF1731)
+    const cancel = () => t.bridge.calls.filter((c) => c.name === 'run.machine.jogCancel').at(-1)
+    expect(cancel()).toMatchObject({ jogLease: jogLeases[0]!.id })
     const n = jogLeases.length
     await t.user.keyboard('d')
     await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(2))
     expect(jogLeases).toHaveLength(n)
+  })
+
+  it('Escape during a hold is a stop: a cancel of its own beside the hold’s end (DF1731)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    await t.user.keyboard('{d>}')
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(1))
+    await t.user.keyboard('{Escape}{/d}')
+    const cancels = t.bridge.calls.filter((c) => c.name === 'run.machine.jogCancel')
+    const leased = cancels.filter((c) => c.jogLease !== undefined)
+    expect(leased).toHaveLength(1)
+    expect(cancels.length).toBeGreaterThan(1)
   })
 
   it('a hold the machine host ended is told, starts nothing by itself, and the next press jogs (DF1514)', async () => {

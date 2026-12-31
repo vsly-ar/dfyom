@@ -312,6 +312,10 @@ interface Job {
   over?: Promise<void> | undefined
 }
 
+/** DF1731: how long a start waits for a held jog let go just before to end, and between looks (ms). */
+const JOG_ENDS_MS = 1000
+const JOG_LOOK_MS = 20
+
 /** DF1558: a report's offset (3 decimals, or 4 in inches) is `$#`'s (mm). */
 const WCO_SAME_MM = 0.005
 
@@ -401,6 +405,8 @@ interface Connection {
   laserDark?: boolean | undefined
   /** DF771: resets, holds and jog cancels so far: one during the check drops the waiting move. */
   moveStops?: number
+  /** DF1731: those of `moveStops` that only ended a held jog: a start does not count them. */
+  releases?: number
   /** The confirmation under way: moves asked for meanwhile wait for the same one. */
   darkening?: Promise<AppResult<void>> | undefined
   /** DF234 LZ3: the spindle's settings written back outside a head change (`$32=0`, …). */
@@ -652,7 +658,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   const leases = createJogLeases(timers, (lease, expired) => {
     if (expired) log.warn({ lease }, 'held jog cancelled: its window does not answer')
     else log.debug({ lease }, 'held jog ended')
-    void machine({ kind: 'jogCancel' })
+    void machine({ kind: 'jogCancel', release: true })
   })
   /** DF227 SM2: the motion tap's listeners; the emulator taps only while there is one. */
   const motionListeners = new Set<MotionTap>()
@@ -1430,9 +1436,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
 
   /**
    * DF1205: the program's modes back (never a motion), then read again. Only in Idle: elsewhere
-   * GRBL takes no such line, and what runs there states its own modes.
+   * GRBL takes no such line, and what runs there states its own modes. Not once `stopped`.
    */
-  async function modesBack(c: Connection): Promise<AppResult<void>> {
+  async function modesBack(
+    c: Connection,
+    stopped: () => boolean = () => false,
+  ): Promise<AppResult<void>> {
     const where = 'machineHost.modesBack'
     const job = c.job
     if (!modesLeft(c) || machineState(c) !== 'Idle') return Ok(undefined)
@@ -1444,6 +1453,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (line === undefined) return Ok(undefined)
     const began = runBegan(c, job)
     if (began !== undefined) return began
+    // DF1731: a start stopped while `$G` was read sends no mode line either
+    if (stopped()) return fail('op.aborted', 'stopped before the modes were put back', { where })
     const r = await c.sender.command(line)
     if (r.isErr()) return Err(r.unwrapErr().withContext(where, { line }))
     const now = await readModes(c)
@@ -1460,9 +1471,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   }
 
   /** DF1228: `modesBack` on a `$G` read now: a pendant may have set others since the last one. */
-  function modesNow(c: Connection): Promise<AppResult<void>> {
+  function modesNow(c: Connection, stopped?: () => boolean): Promise<AppResult<void>> {
     c.modes = undefined
-    return modesBack(c)
+    return modesBack(c, stopped)
   }
 
   /**
@@ -1959,6 +1970,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     // could fire the laser: the output is confirmed off before anything moves
     if (action.kind === 'jogCancel' || action.kind === 'reset' || action.kind === 'feedHold')
       c.moveStops = (c.moveStops ?? 0) + 1
+    if (action.kind === 'jogCancel' && action.release === true) c.releases = (c.releases ?? 0) + 1
     // DF1205: and a console line's modes go back first
     const back = c.job === undefined && modesLeft(c)
     if ((c.laserMode || back) && !jobBusy && MOVES.has(action.kind)) {
@@ -4042,8 +4054,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const where = 'machineHost.jobStart'
     const jobId = job.jobId
     // DF1731: a Reset, jog cancel or feed hold during the checks stops the start as Stop does
-    const stops = c.moveStops
-    const stopped = () => job.stopRequested || c.moveStops !== stops
+    const asked = () => (c.moveStops ?? 0) - (c.releases ?? 0)
+    const stops = asked()
+    const stopped = () => job.stopRequested || asked() !== stops
     const refuse = (r: AppResult<never>): AppResult<void> => {
       if (c.job === job) c.job = undefined
       status.now()
@@ -4062,7 +4075,17 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       return refuse(
         mismatch('machineMismatch', 'the job was exported for another machine copy', {}),
       )
-    const fresh = await c.sender.freshStatus()
+    // a held jog let go just before is still slowing down: waited for, never started into
+    const standing = async () => {
+      const until = timers.now() + JOG_ENDS_MS
+      let s = await c.sender.freshStatus()
+      while (s?.state === 'Jog' && timers.now() < until && !stopped()) {
+        await new Promise<void>((resolve) => void timers.setTimeout(resolve, JOG_LOOK_MS))
+        s = await c.sender.freshStatus()
+      }
+      return s
+    }
+    const fresh = await standing()
     if (fresh === undefined)
       return refuse(fail('machine.connection', 'no status report before the start', { where }))
     if (fresh.state !== 'Idle')
@@ -4078,7 +4101,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         }),
       )
     // DF1205: before the zero is read: a program starts from its own modes
-    const modes = await modesNow(c)
+    const modes = await modesNow(c, stopped)
     if (modes.isErr()) return refuse(Err(modes.unwrapErr().withContext(where)))
     const wz = await readWorkZero(c)
     if (wz.isErr()) return refuse(Err(wz.unwrapErr()))
@@ -4092,6 +4115,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           actual: [...wz.unwrap()],
         }),
       )
+    // DF1731: a jog GRBL had not taken at the first report has begun by now: `$#` came after it
+    const still = await standing()
+    if (still === undefined)
+      return refuse(fail('machine.connection', 'no status report before the start', { where }))
+    if (still.state !== 'Idle')
+      return refuse(stateError(`the machine is ${still.state}, not Idle`, still.state))
     if (c.job !== job || conn !== c)
       return refuse(fail('run.busy', 'the start was overtaken', { where }))
     if (stopped()) return refuse(fail('op.aborted', 'stopped while starting', { where }))
@@ -4103,12 +4132,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             jobId,
             tracer: new ProgramTracer(program.lines, {
               arcTolerance: c.settings['12'] ?? DEFAULT_ARC_TOLERANCE,
-              start: fresh.wpos,
+              start: still.wpos,
             }),
             floor: -1,
           }
     // LZ5: the tool tip stands on the mark: what `measure` counts from
-    job.startedAtPosition = fresh.mpos
+    job.startedAtPosition = still.mpos
     job.streaming = true
     log.info({ jobId, lines: program.lines.length }, 'job started')
     const ended = c.sender
@@ -5211,7 +5240,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         where: 'machineHost.jog',
       })
     const r = await machine(action)
-    if (r.isOk() && !leases.live(lease)) await machine({ kind: 'jogCancel' })
+    if (r.isOk() && !leases.live(lease)) await machine({ kind: 'jogCancel', release: true })
     return r
   }
 

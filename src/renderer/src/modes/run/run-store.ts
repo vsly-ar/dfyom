@@ -1715,7 +1715,7 @@ export function createRunStore(
   let polling: string | undefined
   let live = false
   /** The continuous jog of this window: still being accepted, and whether released meanwhile. */
-  let held: { released: boolean; endLease: () => void } | undefined
+  let held: { readonly lease: string; released: boolean; endLease: () => void } | undefined
   let holds = 0
   /**
    * DF133 RW3: where the jogs this window queued end (MPos), the start of the next guarded jog;
@@ -1937,6 +1937,9 @@ export function createRunStore(
       }
       return r
     }
+    /** The cancel that ends a held jog, under its lease: no stop anyone asked for (DF1731). */
+    const endHold = (jogLease: string): Promise<CallReply> =>
+      call('run.machine.jogCancel', {}, { keepError: true, jogLease })
     /**
      * DF133 RW4 (Q186, Q187): the steps (MPos) of a move through the guard, unless "Go anyway" or
      * "Jog past once" (used up); false: the notice says why nothing is sent.
@@ -2639,7 +2642,7 @@ export function createRunStore(
         if (plan === undefined) return
         // DF1514: the machine host ends the jog when this window stops renewing its lease
         const lease = `${LEASE_PAGE}-${++holds}`
-        const h = { released: false, endLease: () => {} }
+        const h = { lease, released: false, endLease: () => {} }
         /** The host ended it: told, and the next press jogs as ever. */
         const ended = (): void => {
           if (held !== h) return
@@ -2671,7 +2674,7 @@ export function createRunStore(
           return
         }
         // released before GRBL accepted the jog: the first 0x85 may have overtaken the $J line
-        if (h.released && r.ok) await call('run.machine.jogCancel', {}, { keepError: true })
+        if (h.released && r.ok) await endHold(lease)
       },
       jogHoldEnd() {
         const h = held
@@ -2681,7 +2684,7 @@ export function createRunStore(
         // released before the stop point: no "Stopped" notice
         stopNotice = undefined
         // keep a refusal of the start (e.g. at the travel edge) visible
-        void call('run.machine.jogCancel', {}, { keepError: true })
+        void endHold(h.lease)
         h.endLease()
       },
       async setWorkZero(axes) {

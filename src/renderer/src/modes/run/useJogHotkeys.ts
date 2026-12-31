@@ -149,8 +149,10 @@ export function useJogHotkeyListener(opts: {
       const o = latest.current
       if (e.key === 'Escape') {
         // not prevented: Escape still closes the top overlay
+        // a stop, also of a held jog the status does not show yet: its own end would be none (DF1731)
+        const held = press.active() !== undefined
         press.abort()
-        if (o.jogging) o.controls.cancel()
+        if (held || o.jogging) o.controls.cancel()
         return
       }
       const pressed = press.active()

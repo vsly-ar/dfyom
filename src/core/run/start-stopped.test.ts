@@ -127,8 +127,8 @@ const STOPS: Readonly<Record<string, Stop>> = {
   "the machine's own reset": (t) => port(t).pendant('\x18'),
   'the cable pulled': (t) => port(t).unplug(),
 }
-/** When the stop comes; the last two in the host's checks, the zero's being the last of them. */
-const MOMENTS = ['with the click', 'preparing', '$G', '$#', '$# answered'] as const
+/** When the stop comes; from `$G` on in the host's checks, the last while it asks whether the machine still stands. */
+const MOMENTS = ['with the click', 'preparing', '$G', '$#', '$# answered', '$# and on'] as const
 type Moment = (typeof MOMENTS)[number]
 
 const LAG = 15
@@ -154,7 +154,9 @@ async function stopped(t: T, start: readonly [string, object], moment: Moment, s
   if (moment.startsWith('$'))
     p.answer = (line) => {
       if (line !== moment.slice(0, 2)) return undefined
-      if (moment.endsWith('answered')) setTimeout(now, LAG - 1)
+      if (moment === '$# answered') setTimeout(now, LAG - 1)
+      // the report asked for after it is on its way
+      else if (moment === '$# and on') setTimeout(now, 1.5 * LAG)
       else now()
       return undefined
     }
@@ -287,7 +289,7 @@ describe('Stop passed on while the start is in flight', () => {
       expectOk(await next.result)
       expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
     }
-  }, 60_000)
+  }, 30_000)
 
   it.each(['$G', '$#', FILE_LINES[0]!, 'G0 X10'])(
     'Stop at %s and again after it: one clean stop, no alarm, and the next start runs',
@@ -311,7 +313,7 @@ describe('Stop passed on while the start is in flight', () => {
         await startsAgain(t, start)
       }
     },
-    60_000,
+    30_000,
   )
 
   it('Stop once the first line is out stops the run as ever', async () => {
@@ -325,7 +327,155 @@ describe('Stop passed on while the start is in flight', () => {
       expect(t.status().alarm).toBeUndefined()
       expect(t.status().homed).toBe(true)
     }
-  }, 60_000)
+  }, 30_000)
+})
+
+describe('modes a pendant left', () => {
+  it.each(['G91', 'G55'])(
+    '%s: no line puts them back once the start is stopped',
+    async (mode) => {
+      const t = await connected()
+      const start = ['run.job.start', { file: FILE }] as const
+      const stops: Readonly<Record<string, Stop>> = {
+        Reset: STOPS['Reset']!,
+        'jog cancel': STOPS['jog cancel']!,
+        Stop: STOPS['Stop']!,
+        'feed hold': () => t.client.machine({ kind: 'feedHold' }),
+      }
+      const bad: string[] = []
+      for (const [name, stop] of Object.entries(stops))
+        for (const moment of ['with the click', 'preparing', '$G'] as const) {
+          port(t).setModes(mode)
+          const { r, done, sent } = await stopped(t, start, moment, stop)
+          const at = `${name}, ${moment}`
+          const out = sent.filter((l) => !ASKED.test(l))
+          if (!done) bad.push(`${at}: the moment never came`)
+          if (out.length > 0) bad.push(`${at}: sent ${out.join(' | ')}`)
+          if (r.isOk() || r.unwrapErr().code !== 'op.aborted') bad.push(`${at}: not stopped`)
+          if (name === 'feed hold') expectOk(await t.run('run.machine.reset', {}, ui))
+          expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+        }
+      expect(bad).toEqual([])
+      // without a stop they are put back before the first line
+      port(t).setModes(mode)
+      const from = port(t).written.length
+      await startsAgain(t, start)
+      expect(lines(t, from).slice(0, 2)).toEqual(['$G', mode === 'G91' ? 'G90' : 'G54'])
+    },
+    30_000,
+  )
+})
+
+describe('a held jog let go is no stop', () => {
+  const QUICK = {
+    kind: 'drill',
+    tool: { diameter: 6, name: 'Flat 6' },
+    ...{ spindleSpeed: 8000, feedRate: 600, plungeRate: 200 },
+    ...{ at: [10, 10], depth: 1, method: 'peck', peck: 2 },
+  }
+  let n = 0
+  /** A window's held jog (`run-store.ts` `jogHoldStart`/`jogHoldEnd`). */
+  async function hold(t: T, args: object) {
+    const jogLease = `1:hold-${++n}`
+    let released = false
+    const cancel = () => t.d.dispatch('run.machine.jogCancel', {}, ui, { jogLease })
+    expectOk(await t.client.jogLease(jogLease, 'start'))
+    const sent = t.d.dispatch('run.machine.jog', args, ui, { jogLease }).then((r) => {
+      // let go before GRBL took it: cancelled once more
+      if (released && r.isOk()) void cancel()
+      return r
+    })
+    return {
+      sent,
+      release: () => {
+        released = true
+        void cancel()
+        void t.client.jogLease(jogLease, 'end')
+      },
+    }
+  }
+  /** What the machine did as the first line of the program was written. */
+  function firstLine(t: T) {
+    const seen: { state: string; x: number }[] = []
+    port(t).answer = (l) => {
+      if (l === '$G' || l === '$#' || l.startsWith('$J')) return undefined
+      const { state, mpos } = port(t).emulator.status()
+      if (seen.length === 0) seen.push({ state, x: mpos[0]! })
+      return undefined
+    }
+    return seen
+  }
+  const TO_THE_EDGE = { by: [-1, 0, 0], feed: 2000, continuous: true }
+
+  it.each([0, 15, 60, 200])(
+    'released at 20 ms, Start at 40 ms, answers after %i ms: the run starts, once the machine stands',
+    async (lag) => {
+      const t = await connected()
+      const p = port(t)
+      p.setTimeScale(1)
+      p.lagMs = lag
+      const x = t.status().mpos[0]
+      const seen = firstLine(t)
+      const jog = await hold(t, TO_THE_EDGE)
+      await sleep(20)
+      jog.release()
+      await sleep(20)
+      const { jobId } = expectOk(await t.run('run.job.start', { file: FILE }, ui)) as {
+        jobId: string
+      }
+      const { result } = t.d.job(jobId).unwrap()
+      expectOk(await jog.sent)
+      expect(await waitFor(() => seen.length > 0, 5000)).toBe(true)
+      expect(seen[0]!.state).toBe('Idle')
+      // it was cancelled all the same: nowhere near the edge
+      expect(Math.abs(seen[0]!.x - x)).toBeLessThan(20)
+      expect(Math.abs(seen[0]!.x - x)).toBeGreaterThan(0)
+      await t.run('job.abort', { jobId }, ui)
+      await result
+    },
+    30_000,
+  )
+
+  it('held at its stop point while a quick cut starts: the window lets go, the cut runs', async () => {
+    const t = await connected()
+    for (const wait of [0, 5, LAG, 2 * LAG, 3 * LAG]) {
+      const jog = await hold(t, { by: [-2, 0, 0], feed: 2000 })
+      expectOk(await jog.sent)
+      expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+      port(t).lagMs = LAG
+      const seen = firstLine(t)
+      const { jobId } = expectOk(await t.run('run.quickCut.start', { cut: QUICK }, ui)) as {
+        jobId: string
+      }
+      await sleep(wait)
+      jog.release()
+      expect(await waitFor(() => seen.length > 0, 5000)).toBe(true)
+      expect(seen[0]!.state).toBe('Idle')
+      await t.run('job.abort', { jobId }, ui)
+      await t.d.job(jobId).unwrap().result
+      port(t).lagMs = 0
+      expect(await waitFor(() => t.status().state === 'Idle' && !t.status().job)).toBe(true)
+    }
+  }, 30_000)
+
+  it('Stop jog beside it still stops the start', async () => {
+    const t = await connected()
+    port(t).setTimeScale(1)
+    port(t).lagMs = 60
+    const from = port(t).written.length
+    const jog = await hold(t, TO_THE_EDGE)
+    await sleep(20)
+    jog.release()
+    await sleep(20)
+    const { jobId } = expectOk(await t.run('run.job.start', { file: FILE }, ui)) as {
+      jobId: string
+    }
+    void t.run('run.machine.jogCancel', {}, ui)
+    const r = await t.d.job(jobId).unwrap().result
+    expect(r.unwrapErr().code).toBe('op.aborted')
+    await sleep(300)
+    expect(lines(t, from).filter((l) => !ASKED.test(l) && !l.startsWith('$J='))).toEqual([])
+  }, 30_000)
 })
 
 describe('everyday starts', () => {
@@ -338,7 +488,7 @@ describe('everyday starts', () => {
     expectOk(await t.d.job(jobId).unwrap().result)
     const sent = lines(t, from)
     expect(sent.slice(0, 2 + FILE_LINES.length)).toEqual(['$G', '$#', ...FILE_LINES])
-  }, 60_000)
+  }, 30_000)
 
   it('a plan started right after a Reset, a jog cancel and a new connection: runs', async () => {
     const t = await connected()
@@ -353,5 +503,5 @@ describe('everyday starts', () => {
     expectOk(await t.run('run.connection.open', open, ui))
     await home(t)
     await startsAgain(t, start)
-  }, 60_000)
+  }, 30_000)
 })
