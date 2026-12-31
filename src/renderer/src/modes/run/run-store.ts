@@ -163,6 +163,16 @@ export type CutMarksState =
     }
   | { readonly jobId: string; readonly kind: 'waiting' | 'changed' | 'none' | 'closed' }
 
+/** DF1731: starts under way that no status names yet (`RunState.starting`). */
+export interface Starting {
+  readonly ids: readonly string[]
+  readonly asked: number
+}
+const NO_START: Starting = { ids: [], asked: 0 }
+const without = (s: Starting, id: string): Starting =>
+  s.ids.includes(id) ? { ...s, ids: s.ids.filter((x) => x !== id) } : s
+export const isStarting = (s: Starting): boolean => s.asked > 0 || s.ids.length > 0
+
 /** How the window's last run job ended. */
 export type RunEnd =
   | (EndedJob & { readonly kind: 'done'; readonly summary: RunSummaryView })
@@ -969,10 +979,10 @@ export interface RunState {
   /** The run job this window started (M7: a followed run it did not start was started elsewhere). */
   readonly startedHere: string | undefined
   /**
-   * DF1731: a start of this window from the click until the status names its job or it is over;
-   * `true` until its id is known. Stop and Esc end it.
+   * DF1731: this window's starts from the click until the status names their job or it is over:
+   * the ids, and how many still wait for one. Stop and Esc end them all.
    */
-  readonly starting: true | string | undefined
+  readonly starting: Starting
   /**
    * DF129 RC3: the run this window started at a line, and its lead-in's line count: the tool
    * wait within it says it is the start's (docs/modes/run-recovery.md#implementation-rc3).
@@ -1749,8 +1759,11 @@ export function createRunStore(
 
   /** DF1230: the job of this window's last Test fire session; `starting` until its id is known. */
   let ownSession: string | undefined
-  /** DF1731: Stop was pressed while a start's id was not known yet: aborted once it is. */
-  let stopStart = false
+  /** DF1731: the Stops pressed so far: one while a start's id is not known yet aborts it then. */
+  let stops = 0
+  /** Started jobs no status named so far, and those named while a start waits for its id. */
+  const unnamed = new Set<string>()
+  const named = new Set<string>()
   const store = createStore<RunState>()((set, get) => {
     /** One command; a refusal goes to the action banner (`op.aborted` is never a failure). */
     const call = async (
@@ -1804,20 +1817,30 @@ export function createRunStore(
     }
     /** A run's start: `starting` from the click on (docs/modes/run.md#stop-only-when-something-can-be-stopped-df35). */
     const callStart = async (name: string, args: object): Promise<CallReply> => {
-      const was = get().starting
+      const at = stops
       const reply = call(name, args)
-      stopStart = false
-      set({ starting: true })
+      set((s) => ({ starting: { ...s.starting, asked: s.starting.asked + 1 } }))
       const r = await reply
-      if (!r.ok) {
-        set({ starting: was })
-        return r
+      const id = r.ok ? (r.value as { jobId: string }).jobId : undefined
+      const known = id !== undefined && !named.has(id)
+      set(({ starting: s }) => ({
+        starting: { asked: s.asked - 1, ids: known ? [...s.ids, id] : s.ids },
+      }))
+      if (get().starting.asked === 0) named.clear()
+      if (id === undefined) return r
+      if (stops !== at) void call('job.abort', { jobId: id })
+      if (known) {
+        unnamed.add(id)
+        void overWithout(id)
       }
-      const { jobId } = r.value as { jobId: string }
-      // the status may have named it before the reply
-      set((s) => ({ starting: s.jobId === jobId ? undefined : jobId }))
-      if (stopStart) void call('job.abort', { jobId })
       return r
+    }
+    /** Ends a start whose job is over and was never named: whatever the window follows by then. */
+    const overWithout = async (jobId: string): Promise<void> => {
+      const wait = () => bridge.call('job.wait', { jobId, timeoutSeconds: 300 })
+      let w = await wait()
+      while (w.ok && (w.value as { timedOut?: boolean }).timedOut === true) w = await wait()
+      set(({ starting }) => ({ starting: without(starting, jobId) }))
     }
     /** A job command: waits for its outcome; a failure goes to the banner. */
     const job = async (
@@ -2087,7 +2110,7 @@ export function createRunStore(
       resumeNear: false,
       near: undefined,
       startedHere: undefined,
-      starting: undefined,
+      starting: NO_START,
       startedLeadIn: undefined,
       ...NO_PIECE,
       preflightCheck: { state: 'idle' },
@@ -3107,6 +3130,8 @@ export function createRunStore(
       override: async (change) => void (await call('run.override.set', change)),
       reset: async () => void (await call('run.machine.reset')),
       async startRun(chosen, from, at, opts) {
+        // DF1731: one start at a time; the buttons say why
+        if (isStarting(get().starting)) return undefined
         const file = get().file
         const airPass = opts?.airPass
         const piece = airPass === undefined ? (opts?.piece ?? get().piece) : undefined
@@ -3403,32 +3428,30 @@ export function createRunStore(
        */
       async stop() {
         const { status: s, starting } = get()
-        const active = activeJob(s)?.jobId
-        if (active === undefined && starting !== undefined) {
-          // DF1731: the jog cancel counts from the click, before the start's id is known
-          const cancel =
-            starting === true || s.state.startsWith('Jog')
-              ? call('run.machine.jogCancel')
-              : undefined
-          if (starting === true) stopStart = true
-          else await call('job.abort', { jobId: starting })
-          await cancel
-          return
-        }
-        const id = active ?? (polling === get().jobId ? get().jobId : undefined)
-        // the command first (DF908: before any store change), then the store
-        const sent =
+        stops++
+        const polled = polling === get().jobId ? get().jobId : undefined
+        // a job no status names yet is a start: the machine is stopped as without one
+        const id =
+          activeJob(s)?.jobId ?? (polled !== undefined && unnamed.has(polled) ? undefined : polled)
+        // the commands first (DF908: before any store change), then the store
+        const aborts = [...new Set([...starting.ids, ...(id === undefined ? [] : [id])])]
+        const machine =
           id !== undefined
-            ? call('job.abort', { jobId: id })
+            ? undefined
             : s.console === true ||
                 s.state.startsWith('Jog') ||
                 // DF1230: checked now, or between two of its steps
                 (s.state === 'Idle' && get().pending.includes('run.laser.move'))
-              ? call('run.machine.jogCancel')
+              ? 'run.machine.jogCancel'
               : /^(Home|Run|Hold|Door)/.test(s.state)
-                ? call('run.machine.reset')
+                ? 'run.machine.reset'
                 : undefined
-        await sent
+        // DF1731: a cancel counts for a start from its click on, before its id is known
+        const cancel = isStarting(starting) ? 'run.machine.jogCancel' : undefined
+        await Promise.all([
+          ...aborts.map((jobId) => call('job.abort', { jobId })),
+          ...[...new Set([machine, cancel])].flatMap((c) => (c === undefined ? [] : [call(c)])),
+        ])
       },
       async continueWait(opts = {}) {
         const job = activeJob(get().status)
@@ -3477,6 +3500,7 @@ export function createRunStore(
       },
       setLaserTestOpen: (laserTestOpen) => set({ laserTestOpen }),
       async startLaserTest(args, run) {
+        if (isStarting(get().starting)) return false
         const safety = get().laserSafety ? { laserSafety: true } : {}
         const r = await callStart('run.laserTest.start', { ...args, ...safety })
         if (!r.ok) return false
@@ -3495,6 +3519,7 @@ export function createRunStore(
       setLaserFireOpen: (laserFireOpen) => set({ laserFireOpen }),
       setLaserFire: (laserFire) => set({ laserFire }),
       async startLaserSession(powerOff) {
+        if (isStarting(get().starting)) return
         // a second click while the first one starts
         if (get().laserSession?.switching === true || get().pending.includes('run.laserTest.start'))
           return
@@ -3585,7 +3610,6 @@ export function createRunStore(
         if (!live || polling !== jobId) return
         if (!r.ok) {
           polling = undefined // a job of another project's dispatcher: status only
-          if (store.getState().starting === jobId) store.setState({ starting: undefined })
           return
         }
         const info = r.value as JobInfo
@@ -3614,13 +3638,12 @@ export function createRunStore(
         const ended: RunEnd = o.ok
           ? { ...of, kind: 'done', summary: o.value as RunSummaryView }
           : o.error.code === 'op.aborted'
-            ? { ...of, kind: 'stopped', ...(s.starting === jobId ? { beforeStart: true } : {}) }
+            ? { ...of, kind: 'stopped', ...(unnamed.delete(jobId) ? { beforeStart: true } : {}) }
             : { ...of, kind: 'failed', error: o.error }
         store.setState({
           // DF1230: a session cut nothing: it is over without a word
           ended: session && ended.kind !== 'failed' ? undefined : ended,
           failureOpen: ended.kind === 'failed',
-          ...(s.starting === jobId ? { starting: undefined } : {}),
           dismissedWait: undefined,
           ...(session ? { laserSession: undefined } : {}),
         })
@@ -3753,8 +3776,13 @@ export function createRunStore(
     )
       store.setState({ setupChangeZero: undefined })
     const job = status.job
-    if (job !== undefined && store.getState().starting === job.jobId)
-      store.setState({ starting: undefined })
+    if (job !== undefined) {
+      const { starting } = store.getState()
+      if (starting.asked > 0) named.add(job.jobId)
+      unnamed.delete(job.jobId)
+      if (starting.ids.includes(job.jobId))
+        store.setState({ starting: without(starting, job.jobId) })
+    }
     const air = job?.airPass !== undefined
     if (air && store.getState().airPassJob !== job.jobId) store.setState({ airPassJob: job.jobId })
     // DF1232: a job beside the interrupted run may have moved the zero, the tool or the stock: its
@@ -3863,6 +3891,9 @@ function viewOf(store: RunStore): PacedView<RunState> {
   }
   return view
 }
+
+/** DF1731: a start of this window is under way: another one waits. */
+export const useStarting = (): boolean => useRun((s) => isStarting(s.starting))
 
 /**
  * A slice of the run state for a component, re-rendered at the window's pace (DF690); actions

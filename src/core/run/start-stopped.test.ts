@@ -356,11 +356,18 @@ describe('modes a pendant left', () => {
           expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
         }
       expect(bad).toEqual([])
-      // without a stop they are put back before the first line
+      // without a stop they are put back before the first line (once the reads after the last Reset
+      // are through)
+      await sleep(300)
       port(t).setModes(mode)
       const from = port(t).written.length
-      await startsAgain(t, start)
-      expect(lines(t, from).slice(0, 2)).toEqual(['$G', mode === 'G91' ? 'G90' : 'G54'])
+      const { jobId } = expectOk(await t.run(start[0], start[1], ui)) as { jobId: string }
+      expectOk(await t.d.job(jobId).unwrap().result)
+      // the zero (`$#`) is read only once G54 is back: with the modes, and again to be compared with
+      // the one the program was checked with; the program comes after both
+      const back = mode === 'G91' ? 'G90' : 'G54'
+      const order = ['$G', back, '$G', '$#', '$#', ...FILE_LINES]
+      expect(lines(t, from).slice(0, order.length)).toEqual(order)
     },
     30_000,
   )

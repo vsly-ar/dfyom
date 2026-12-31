@@ -211,7 +211,8 @@ export interface RunGates {
  */
 export function runGates(
   s: SettledStatus,
-  opts: { planChosen: boolean; roundBar?: boolean },
+  /** `starting`: a start of this window is under way (DF1731). */
+  opts: { planChosen: boolean; roundBar?: boolean; starting?: boolean },
 ): RunGates {
   // DF1532: nothing of a plan on a round bar runs, whatever the machine's state
   const bar = opts.roundBar === true ? m.why.roundBar : null
@@ -266,14 +267,16 @@ export function runGates(
       bar ??
       (job
         ? m.why.running
-        : alarm || !s.homed
-          ? m.why.homeFirst
-          : // DF143: backed off a limit switch: home before cutting (the host refuses too)
-            s.positionUnverified === true
-            ? m.why.unverified
-            : !idle
-              ? m.why.busy
-              : (offset ?? (opts.planChosen ? null : m.why.noPlan))),
+        : opts.starting === true
+          ? m.why.starting
+          : alarm || !s.homed
+            ? m.why.homeFirst
+            : // DF143: backed off a limit switch: home before cutting (the host refuses too)
+              s.positionUnverified === true
+              ? m.why.unverified
+              : !idle
+                ? m.why.busy
+                : (offset ?? (opts.planChosen ? null : m.why.noPlan))),
     disconnect: job ? m.why.running : null,
   }
 }
@@ -298,6 +301,7 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.why.notConnected, r.notConnected, 'neutral'],
     [m.why.criticalAlarm, r.alarm, 'danger'],
     [m.why.running, r.running, 'busy'],
+    [m.why.starting, r.starting, 'busy'],
     [m.why.busy, r.moving, 'busy'],
     [m.why.homeFirst, r.homeFirst, 'neutral'],
     [m.why.doorOpen, r.door, 'warning'],
@@ -479,10 +483,10 @@ export const holdSpindleAutoDue = (s: SettledStatus): boolean =>
 export function stopGate(
   s: SettledStatus,
   pending: readonly string[] = [],
-  starting?: true | string,
+  starting = false,
 ): Gate {
   if (!isConnected(s)) return m.why.notConnected
-  if (starting !== undefined) return null
+  if (starting) return null
   if (pending.includes('run.laser.move')) return null
   if (activeJob(s) !== undefined || s.console === true) return null
   return /^(Jog|Home|Run|Hold|Door)/.test(s.state) ? null : m.why.nothingToStop

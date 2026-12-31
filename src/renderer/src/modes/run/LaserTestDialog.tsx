@@ -50,6 +50,7 @@ import {
   useRunUnits,
   type LaserFactsView,
   type LaserTestRun,
+  useStarting,
 } from './run-store'
 import { RunDialogFooter } from './RunStop'
 import styles from './Run.module.css'
@@ -266,7 +267,12 @@ function LaserTestOpen({
     [current],
   )
   const safety = useLaserSafety(check, shown)
-  const gates = runGates(status, { planChosen: true, roundBar: planOnBar(doc, planId) })
+  const underWay = useStarting()
+  const gates = runGates(status, {
+    planChosen: true,
+    roundBar: planOnBar(doc, planId),
+    starting: underWay,
+  })
   const why =
     machineWhy ??
     (invalid

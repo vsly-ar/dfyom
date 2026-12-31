@@ -534,6 +534,7 @@ export const runMessages = {
       notConnected: 'Not connected',
       alarm: 'Alarm',
       running: 'Run in progress',
+      starting: 'Starting',
       moving: 'Moving',
       /**
        * DF238: a homing gate's words, a neutral hint (not a state): "Not homed" shows once, in the
@@ -724,6 +725,8 @@ export const runMessages = {
     homeFirst: 'Home the machine first.',
     busy: 'Not while the machine is moving.',
     running: 'Not while a run is going.',
+    /** DF1731: from the click on Start until its first line. */
+    starting: 'A run is being started.',
     criticalAlarm: 'Reset the controller first: Reset and unlock, or Reset (immediate).',
     /** DF134: `Pn:` shows a limit switch still pressed (homing would take it for home). */
     limitPressed: (axes: readonly string[]) =>

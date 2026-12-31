@@ -27,7 +27,7 @@ import {
 import { BeamZeroRow } from './LaserAim'
 import { limitsGate } from './LimitsNotice'
 import { formatLength, runGates } from './machine-state'
-import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
+import { useRun, useRunStore, useRunUnits, type RunFileView, useStarting } from './run-store'
 import { findingsGate, PreflightBlocker, startRefusal } from './PreflightBlocker'
 import { firstQuestion, startStatus } from './start-status'
 import { Asked, StartLabel, StartStatusLine, useStartStatus } from './StartStatus'
@@ -237,8 +237,9 @@ export function FilePreflightDialog({
   const realGate =
     serial && settingsCheck !== undefined && !settingsCheck.matches ? p.fileSettingsMismatch : null
   const refused = file.prepared.refusalCount > 0 ? m.refusals(file.prepared.refusalCount) : null
+  const underWay = useStarting()
   const machineGate =
-    runGates(status, { planChosen: true }).start ??
+    runGates(status, { planChosen: true, starting: underWay }).start ??
     limitsGate(status) ??
     laserGate(status) ??
     realGate ??

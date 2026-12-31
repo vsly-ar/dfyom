@@ -41,7 +41,7 @@ import {
   withMinus,
   type Gate,
 } from './machine-state'
-import { useRun, useRunStore, useRunUnits, type LaserFactsView } from './run-store'
+import { useRun, useRunStore, useRunUnits, type LaserFactsView, useStarting } from './run-store'
 import { RunDialogFooter } from './RunStop'
 import type { RunStatus } from '../../../../core/run/service'
 import styles from './Run.module.css'
@@ -76,8 +76,8 @@ export function useLaserMachine(): {
 }
 
 /** Why no session starts; the host's and main's rules, said before the click. */
-export function laserFireGate(s: RunStatus): Gate {
-  const gates = runGates(s, { planChosen: true })
+export function laserFireGate(s: RunStatus, underWay = false): Gate {
+  const gates = runGates(s, { planChosen: true, starting: underWay })
   if (!isConnected(s) || activeJob(s) !== undefined) return gates.start
   if (s.laser === undefined) return runMessages.laserTest.noLaser
   return laserGate(s) ?? (s.spindle > 0 ? runMessages.goTo.spindleOn : gates.start)
@@ -231,7 +231,8 @@ function LaserFireOpen(): React.JSX.Element {
   const [tried, setTried] = useState(false)
   const [facts, setFacts] = useState<LaserFactsView | undefined>(undefined)
   const [checkError, setCheckError] = useState<AppErrorData | undefined>(undefined)
-  const gate = starting ? null : laserFireGate(status)
+  const underWay = useStarting()
+  const gate = starting ? null : laserFireGate(status, underWay)
   const ready = gate === null && !starting
   // main's own view of the connection's laser: the list asks for its wavelength and its air
   useEffect(() => {

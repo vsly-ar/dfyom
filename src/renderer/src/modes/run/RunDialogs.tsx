@@ -81,6 +81,7 @@ import {
   waitKey,
   type PreflightCheck,
   type SoftLimitFinding,
+  useStarting,
 } from './run-store'
 import { WorkZeroButtons } from './RunNavigator'
 import { AlarmPanel, inAlarm } from './AlarmPanel'
@@ -405,6 +406,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         : !mustFinalize && plan.status !== 'finalized' && plan.status !== 'inUse'
           ? m.notFinalized
           : null
+  const underWay = useStarting()
   // DF135 Q199: a setup cut in full has no program; the offer to clear the marks shows instead
   const allCut =
     !resume &&
@@ -413,6 +415,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     info.cut.size === info.operations.length
   const machineGate =
     runGates(status, {
+      starting: underWay,
       planChosen: plan !== undefined,
       roundBar: stored !== undefined && onUnsupportedStock(stored),
     }).start ??

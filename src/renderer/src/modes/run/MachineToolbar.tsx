@@ -36,7 +36,7 @@ import {
   machineView,
   serialPortName,
 } from './machine-state'
-import { useRun, useRunStore, waitKey, type RunStore } from './run-store'
+import { useRun, useRunStore, waitKey, type RunStore, isStarting } from './run-store'
 import type { RunStatus } from '../../../../core/run/service'
 import { useSettings, useShell } from '../../shell/ShellContext'
 import { probeSounds, useProbeBeep } from './probe-beep'
@@ -100,7 +100,7 @@ export function MachineToolbar({
       const active = activeJob(s.status)
       if (active?.phase === 'streaming') void s.hold()
       // DF1731: a start still being prepared or checked has nothing to hold: it is stopped
-      else if (active === undefined && s.starting !== undefined) void s.stop()
+      else if (active === undefined && isStarting(s.starting)) void s.stop()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)

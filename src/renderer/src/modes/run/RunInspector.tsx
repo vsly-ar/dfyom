@@ -71,7 +71,15 @@ import {
   runGates,
   shortReason,
 } from './machine-state'
-import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd, type SmallCut } from './run-store'
+import {
+  useRun,
+  useRunStore,
+  useRunUnits,
+  waitKey,
+  type RunEnd,
+  type SmallCut,
+  useStarting,
+} from './run-store'
 import { RunPassCard } from './RunOperations'
 import { useRunPanels } from './run-view'
 import { useSettledStatus } from './settled-status'
@@ -281,7 +289,9 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const job = activeJob(status)
   // DF93: a loaded gCode file is what Start runs
   const fileReady = file?.state === 'ready' && file.prepared.refusalCount === 0
+  const underWay = useStarting()
   const gates = runGates(status, {
+    starting: underWay,
     planChosen:
       file !== undefined
         ? fileReady

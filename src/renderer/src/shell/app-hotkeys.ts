@@ -36,7 +36,7 @@ import { shellMessages } from '../messages/shell'
 import type { RunStatus } from '../../../core/run/service'
 import { goToOpenGate, stopGate, type GoToOptions } from '../modes/run/machine-state'
 import { customStepActions, jogFeedActions } from '../modes/run/jog-pad-actions'
-import type { RunStore } from '../modes/run/run-store'
+import { isStarting, type RunStore } from '../modes/run/run-store'
 import { MODAL_ATTR } from '../ui/ApplyButton/ApplyScope'
 import { JOG_OVERLAY_ATTR } from '../ui/Dialog/modal-stack'
 import { dialogArmed } from '../ui/Dialog/primary-key'
@@ -191,7 +191,7 @@ export function toggleJog(ui: UiStore): void {
 /** Stop: the Stop button's handler and gate (RunStop), from anywhere. */
 export function stopFromKey(ctx: HotkeyContext): void {
   const run = ctx.run.getState()
-  const gate = stopGate(run.status, run.pending, run.starting)
+  const gate = stopGate(run.status, run.pending, isStarting(run.starting))
   if (gate !== null) return notify(ctx, 'stop', gate)
   void run.stop()
 }

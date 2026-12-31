@@ -6,13 +6,13 @@ import type { ReactNode } from 'react'
 import { runMessages } from '../../messages/run'
 import { StopControl } from '../../ui'
 import { stopGate } from './machine-state'
-import { useRun, useRunStore } from './run-store'
+import { useRun, useRunStore, isStarting } from './run-store'
 import { useHotkey } from '../../shell/app-hotkeys'
 import styles from './Run.module.css'
 
 export function RunStop(): React.JSX.Element {
   const store = useRunStore()
-  const gate = useRun((s) => stopGate(s.status, s.pending, s.starting))
+  const gate = useRun((s) => stopGate(s.status, s.pending, isStarting(s.starting)))
   // DF677: Ctrl/Cmd+. (Settings › Hotkeys) runs the same stop from anywhere (shell/app-hotkeys.ts)
   const key = useHotkey('stop')
   return (

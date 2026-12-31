@@ -57,7 +57,7 @@ import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from 
 import { useRunPlan } from './run-plan'
 import { ZeroDiffers } from './ZeroDiffers'
 import { resumeChanges, setupClearance } from './plan-info'
-import { useRun, useRunStore, useRunUnits, type RecoveryUi } from './run-store'
+import { useRun, useRunStore, useRunUnits, type RecoveryUi, useStarting } from './run-store'
 import styles from './Run.module.css'
 
 const m = runMessages.recovery
@@ -947,9 +947,13 @@ function ChooseStep({
   const now = plan === undefined ? undefined : resumeChanges(last, plan, last.setupId, shown)
   // RE6: a program without one of the run's operations has other lines
   const changed = now !== undefined && (now.changed || now.notCut !== undefined)
+  const underWay = useStarting()
   const gate =
-    runGates(status, { planChosen: true, roundBar: planOnBar(doc, last.planId) }).start ??
-    (haveProgram ? null : m.choose.noProgramHint)
+    runGates(status, {
+      planChosen: true,
+      roundBar: planOnBar(doc, last.planId),
+      starting: underWay,
+    }).start ?? (haveProgram ? null : m.choose.noProgramHint)
   const disabled = gate !== null || pending.includes('run.job.start')
   const c = m.choose
   const s = i.suggestion

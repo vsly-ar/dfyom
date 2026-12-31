@@ -75,7 +75,7 @@ import {
 } from './plan-info'
 import { ChangeLayout, StepCards, type StepCardView } from './ChangeLayout'
 import { ReasonChip, useReasons } from './ReasonChip'
-import { pieceAskOf, useRun, useRunStore } from './run-store'
+import { pieceAskOf, useRun, useRunStore, useStarting } from './run-store'
 import { MarkedCutCheck, useMarkedCut } from './CutMarks'
 import { PieceChoice, pieceAskOfCheck, pieceGate } from './PieceChoice'
 import { LaterTools, SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
@@ -138,7 +138,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // SO5: the axes zeroed since the prompt opened, and a scratch done meanwhile
   const zeroSince = useRun((s) => s.zeroSinceChange)
   const scratched = useRun((s) => s.scratched)
-  const gates = runGates(status, { planChosen: true, roundBar: planOnBar(doc, planId) })
+  const underWay = useStarting()
+  const gates = runGates(status, {
+    planChosen: true,
+    roundBar: planOnBar(doc, planId),
+    starting: underWay,
+  })
   const zeroed = (['x', 'y', 'z'] as const).every((x) => zeroSince.includes(x))
   const scratchGate = gates.start ?? (zeroed ? null : m.scratch.info.why)
   const { reasons: scratchReasons, reasonId: scratchReasonId } = useReasons([scratchGate])
