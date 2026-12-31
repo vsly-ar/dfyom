@@ -699,6 +699,7 @@ A start prepares its program and is checked before its first line goes out: unde
 - **Counted from the click:** the dispatcher notes `MachineService.startStops` when the command arrives, before it waits in the queue; `RunPause.stopped` compares it once the program is ready, with nothing awaited from there to the host. The host then watches until the first line (`checkAndStream`).
 - **Not a stop:** the jog cancels that end a held jog (let go, its button disabled as the start begins, the window left, [its lease](run-machine.md#a-hold-is-leased-df1514) over). They carry that lease, cancel the jog as ever and do not count; "Stop jog" and Esc do. A jog still slowing down is waited for, 1 s at most; the machine must stand again after `$#` too, since GRBL may take the jog only after the first report.
 - **No job in the status yet:** while the host checks the start, the status names no job; `streaming` is said from the first line on, so nobody takes the start for a running program.
+- **Heard before the start:** making a long program keeps the main process busy, and clicks and keys wait with it. So the start listens for 100 ms (`INPUT_HEARD_MS`) once the program is ready: a Stop or Pause pressed meanwhile counts before anything is sent.
 - **Passed on at once:** a Stop during the host's checks goes to the host by the job's id, so it can reach no other start, and Disconnect stops the start before it closes. Once the first line is out both work as in any run.
 
 ### 5. Watchdogs

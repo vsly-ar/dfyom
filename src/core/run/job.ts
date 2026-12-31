@@ -60,6 +60,7 @@ import { openWarningsAfter, OpenWarningsSchema } from '../post/open-warnings'
 import { inOneMode } from '../toolpath/cache'
 import { changedMeanwhile, watchChanges, type Changed } from './changed-meanwhile'
 import type { AppError } from '../../shared/errors/app-error'
+import { systemTimers } from '../commands/context'
 import { NOT_STARTED } from './not-started'
 import { startZero, type StartZero } from './zero-level'
 import {
@@ -1051,6 +1052,9 @@ export function bindJobAbort(m: MachineService, ctx: JobContext): () => void {
   return () => ctx.signal.removeEventListener('abort', abort)
 }
 
+/** How long a start listens for what was pressed while its program was made (ms; DF1731). */
+const INPUT_HEARD_MS = 100
+
 /**
  * The run job's pause (the `handled` policy, hardening DF82): the job is paused only once nothing
  * moves. Before the stream starts, a pause parks the job at the start gate; once it streams,
@@ -1098,6 +1102,9 @@ export class RunPause {
    * held at the gate or waits for the start.
    */
   async beforeStart(): Promise<void> {
+    // DF1731: making the program kept the main process busy, and a click or key goes through it: one
+    // on Stop or Pause meanwhile reaches the window, and its command us, only now
+    await new Promise<void>((resolve) => void systemTimers.set(resolve, INPUT_HEARD_MS))
     while (this.gate !== undefined && !this.ctx.signal.aborted)
       await Promise.race([this.gate.wait, aborted(this.ctx.signal)])
     this.stage = 'starting'

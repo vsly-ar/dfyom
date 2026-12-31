@@ -4,6 +4,7 @@
 // connects, homes, the work zero is set where the file fits, the pre-flight checks the soft
 // limits and the file runs through both tool changes to the end. Windows stay hidden (fixture).
 // Docs: docs/modes/run.md#run-an-external-g-code-file-df93, docs/conventions/testing.md#end-to-end
+import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi, RunFileOpened } from '../src/shared/preload-api'
@@ -19,6 +20,19 @@ async function call(page: Page, name: string, args: object = {}): Promise<CallRe
   ] as const)
 }
 
+const MACHINE = {
+  name: 'Router',
+  controller: 'grbl',
+  travel: { x: '800', y: '600', z: '100' },
+  maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+  spindle: { control: 'manual', maxSpeed: '24000' },
+  programUnits: 'mm',
+  toolChanger: 'none',
+  homingCorner: 'backRight',
+  pullOff: '1',
+  softLimits: true,
+}
+
 const FIXTURE = resolve(__dirname, '../src/core/run/__fixtures__/fusion-grbl.nc')
 
 test('Run a gCode file without a project: open → preview and lines → pre-flight → run on the virtual machine (DF93) @run', async ({
@@ -28,18 +42,7 @@ test('Run a gCode file without a project: open → preview and lines → pre-fli
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   const added = await call(page, 'library.machine.add', {
-    values: {
-      name: 'Router',
-      controller: 'grbl',
-      travel: { x: '800', y: '600', z: '100' },
-      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
-      spindle: { control: 'manual', maxSpeed: '24000' },
-      programUnits: 'mm',
-      toolChanger: 'none',
-      homingCorner: 'backRight',
-      pullOff: '1',
-      softLimits: true,
-    },
+    values: MACHINE,
   })
   expect(added.ok, JSON.stringify(added)).toBe(true)
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
@@ -132,5 +135,47 @@ test('Run a gCode file from a window with a project: a new window without one sh
     value: { projects: [{ name: 'Bracket' }] },
   })
   await expect(page.getByText('File fusion-grbl.nc')).toHaveCount(0)
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('Stop right after Start: a long file is still being prepared, nothing runs (DF1731) @run', async ({
+  dfyom,
+}, info) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const long = info.outputPath('long.nc')
+  const cuts = Array.from({ length: 60_000 }, (_, i) => `G1 X${i % 2} Y${(i % 100) / 10} F600`)
+  await writeFile(long, ['G21 G90 G54', 'M3 S8000', ...cuts, 'M5', 'M2', ''].join('\n'))
+  const added = await call(page, 'library.machine.add', { values: MACHINE })
+  expect(added.ok, JSON.stringify(added)).toBe(true)
+  await page.evaluate((path) => (globalThis as unknown as Dfyom).dfyom.run.openFile(path), long)
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const machine = page.getByRole('group', { name: 'Machine' })
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: 'Max' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  const at = { axes: ['x', 'y', 'z'], values: [400, 300, 60] }
+  expect((await call(page, 'run.workZero.set', at)).ok).toBe(true)
+
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const stop = machine.getByRole('button', { name: 'Stop', exact: true, includeHidden: true })
+  const box = (await stop.boundingBox())!
+  await preflight.getByRole('button', { name: 'Start simulation' }).click({ noWaitAfter: true })
+  // pressed while the program is made: a plain mouse click, which asks the window nothing first
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(page.getByText('Stopped before it started')).toBeVisible()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await expect(machine.getByRole('button', { name: 'Stop', exact: true })).toBeDisabled()
+  const status = await call(page, 'run.status.get')
+  expect(status).toMatchObject({ ok: true, value: { state: 'Idle', spindle: 0 } })
+  expect((status as unknown as { value: object }).value).not.toHaveProperty('job')
   expect(dfyom.rendererErrors).toEqual([])
 })
