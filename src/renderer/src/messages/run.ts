@@ -1004,7 +1004,7 @@ export const runMessages = {
       confirm: 'It is over it: probe',
       /** At its spot, on a piece that was not said to be new (`ToolChangeInfo.unsure`). */
       thereTitle: (surface: string) => `Is the tool over ${surface}?`,
-      there: (depth: string | undefined) =>
+      thereDescription: (depth: string | undefined) =>
         `${depth === undefined ? '' : `It lies ${depth} below the stock top. `}Earlier cuts may be there. Over a cut Z0 comes out lower, and the next tool cuts that much too deep.`,
     },
     /** v0.5 RV3: Test probe (docs/modes/run-probing.md#test-probe-rv3). */

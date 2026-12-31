@@ -80,7 +80,7 @@ export function ProbeZButton({
   /** DF1692: no run says where the tool stands: ask whether it is over this. */
   askOver?: string
 }): React.JSX.Element | null {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useAsking(gate)
   const retractAsk = useRetractAsk(doc)
   const slot = useInfoSlotHost()
   // DF677: Alt+P opens the confirmation; DF1518: `probeStart` probes (inline, and in the
@@ -186,7 +186,35 @@ function useAsk(units: UnitSystem): Ask | undefined {
       : surfaceName(tc.surface)
   if (tc.away === true) return jogOver(surface)
   const depth = tc.level === undefined ? undefined : lengthSource(-tc.level, units)
-  return { title: m.away.thereTitle(surface), text: m.away.there(depth) }
+  return { title: m.away.thereTitle(surface), text: m.away.thereDescription(depth) }
+}
+
+/**
+ * DF1692: whether Probe Z asks. It asks for the wait it was opened in: once probing is not possible
+ * (`gate`: the connection dropped) or the run waits no more, or for another tool, it closes for good
+ * and `onDrop` runs.
+ */
+function useAsking(gate: string | null, onDrop?: () => void): [boolean, (open: boolean) => void] {
+  const wait = useRun(({ status: { job } }) =>
+    job === undefined
+      ? 'no run'
+      : [job.jobId, job.phase, job.line, job.toolChange?.n ?? ''].join(' '),
+  )
+  const [openIn, setOpenIn] = useState<string>()
+  const [drops, setDrops] = useState(0)
+  const asks = openIn === wait && gate === null
+  if (openIn !== undefined && !asks) {
+    setOpenIn(undefined)
+    setDrops(drops + 1)
+  }
+  const drop = useRef(onDrop)
+  useEffect(() => {
+    drop.current = onDrop
+  })
+  useEffect(() => {
+    if (drops > 0) drop.current?.()
+  }, [drops])
+  return [asks, (open) => setOpenIn(open ? wait : undefined)]
 }
 
 /** The touch since the dialog opened: none, touching, then open (Probe enabled). */
@@ -426,7 +454,8 @@ function InlineProbeZ({
   const plate = `${formatLength(thickness, units)} ${runMessages.dro.units[units]}`
   // DF244: the touch since the dialog opened is the probe check (no session check besides)
   const ready = touch.ready
-  const [asking, setAsking] = useState(false)
+  // (the touch seen was for the wait it asked in)
+  const [asking, setAsking] = useAsking(gate, touch.reset)
   const probe = (overSurface?: true) => {
     touch.reset()
     if (overSurface === undefined) onProbe(thickness)

@@ -90,6 +90,7 @@ Probe Z goes down without asking only in a run whose own start said "New piece" 
 - **At its spot, but not on a new piece** (`unsure`): the question "Is the tool over Facing 1 floor?", with its depth below the stock top, and that earlier cuts may be there. The program still names the spot and goes there, at the clearance height.
 - **The setup-change prompt** always asks: no run says there where the tool stands.
 - **A key** that probes opens the question, never answers it.
+- **An open question** belongs to the wait it was asked in. It closes when the connection drops, the run stops or goes on to another tool; the touch seen no longer counts then.
 - **For agents** `run.machine.probeZ` is refused without `overSurface`.
 - **A report may be late:** right after a jog the last one can still have the tool at the spot. So the machine host asks for a new one before it probes at a named spot, and refuses when the tool is elsewhere.
 - **How often it asks** (`commands.floor-sequences.test.ts`): never in a run of a new piece from its beginning; at every wait in any other.

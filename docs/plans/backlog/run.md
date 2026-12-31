@@ -184,9 +184,13 @@ Found by the review of DF1692, 2026-12-30. The [ledger](../../modes/run-operatio
 
 - "New piece" said by mistake and the run stopped before it cut, then "Same": 3 mm. Keep the old ledger until the run of the new piece cuts.
 - An earlier run of the plan was zeroed too low in Z, so the facing of this one cuts air: 2 mm. Remember the lowest Z0 that the piece was cut at.
-- One setup was cut at two X/Y zeros, then the other setup runs: 19 mm measured by review 8, not reproduced here (the test's part has its spot clear of both). Two zeros in one setup: not known.
+- One setup was cut at two X/Y zeros, then the other setup runs: 19 mm measured by review 8, not reproduced by the test (its part has the spot clear of both cuts). Two zeros in one setup: not known. To reproduce, on the default stock (100 × 60 × 20):
+  1. Design: a pocket on `stock.top`, centre 25/30, 16 × 30, depth 19.5; a facing on `stock.bottom`, 1 mm; a drilling on `stock.bottom` at 85/12, Ø 6, flat, depth 4. The bottom is setup 1, the pocket setup 2.
+  2. Lay the stock for setup 2, set the X zero 25 mm further (+X) and run setup 2 as "New piece" to its end.
+  3. Set the X zero back 25 mm and run setup 2 again with "Same".
+  4. Lay setup 1 and run it with "Same": its drill waits at X50 Y30 on "Facing 1 floor", over the misplaced pocket. Yes there gives a Z0 19.00 mm too low.
 
-`commands.floor-sequences.test.ts` counts such spots in its drawn sequences (`spotWrong`, with `DFYOM_FLOOR_SEQUENCES`).
+Its size: `commands.floor-sequences.test.ts` counts such spots in its drawn sequences (`spotWrong`, with `DFYOM_FLOOR_SEQUENCES`). In 750 of them 4 of the 286 spots named in runs that ask were wrong; it asked at each.
 
 ### X1
 

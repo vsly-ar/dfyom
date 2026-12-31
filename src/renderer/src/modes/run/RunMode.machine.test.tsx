@@ -15,6 +15,8 @@ import {
   connectAndHome,
   touchProbe,
 } from './run-mode.fixture'
+import { closedStatus } from '../../../../core/run/service'
+import { runStoreOf } from './run-store'
 
 describe('Run mode', () => {
   it('without a plan: connects with a library machine; homing, jog and zero work (DF31)', async () => {
@@ -765,6 +767,88 @@ describe('Run mode', () => {
     await t.user.click(probe)
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(t.callsOf('run.machine.probeZ').at(-1)).toEqual({ plateThickness: 10 })
+  })
+
+  describe('Probe Z asks for the wait it was opened in (DF1692)', () => {
+    const TOOL = { n: 2, name: 'Drill 6', surface: 'Facing 1 floor', level: -1, unsure: true }
+    const OPEN = { state: 'open', target: 'virtual', timeScale: 1 } as const
+    type Where = 'tool change' | 'dock at a tool change' | 'dock' | 'setup change'
+
+    /** Probe Z's question open in `where`, the plate touched: a click or Enter would probe. */
+    async function asking(where: Where) {
+      const t = await renderRun({ plate: '10' })
+      await connectAndHome(t)
+      if (where === 'setup change') {
+        const plan = t.plan()
+        act(() => runStoreOf(t.bridge).getState().openSetupChange(plan.id, plan.setups[0]!.id))
+      } else if (where !== 'dock')
+        t.machine.push({ state: 'Idle', ...t.machine.job('toolChange', { toolChange: TOOL }) })
+      if (where === 'tool change' || where === 'setup change') {
+        const dialog = await screen.findByRole('dialog', { name: /^(Tool change 2|Setup change)/ })
+        touchProbe(t)
+        await t.user.click(within(dialog).getByRole('button', { name: 'Probe Z' }))
+      } else {
+        if (where !== 'dock') {
+          const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+          await t.user.click(within(dialog).getByRole('button', { name: 'Minimize' }))
+          await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+        }
+        act(() => (document.activeElement as HTMLElement | null)?.blur())
+        await t.user.keyboard('{Alt>}p{/Alt}')
+      }
+      const asks = await screen.findByRole('alertdialog', {
+        name:
+          where === 'dock'
+            ? 'Probe Z?'
+            : where === 'setup change'
+              ? 'Probe Z here?'
+              : 'Is the tool over Facing 1 floor?',
+      })
+      touchProbe(t)
+      expect(within(asks).getByRole('button', { name: /^Probe$|: probe$/ })).toBeEnabled()
+      return t
+    }
+    const closed = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+    it.each(['tool change', 'dock at a tool change', 'dock', 'setup change'] as const)(
+      'the connection drops (%s): it closes, and stays closed once connected again',
+      async (where) => {
+        const t = await asking(where)
+        t.machine.status = closedStatus()
+        t.machine.push({})
+        await closed()
+        t.machine.push({ connection: OPEN, state: 'Idle', homed: true })
+        await t.user.keyboard('{Enter}')
+        expect(screen.queryByRole('alertdialog')).toBeNull()
+        expect(t.callsOf('run.machine.probeZ')).toEqual([])
+      },
+    )
+
+    it.each(['tool change', 'dock at a tool change'] as const)(
+      'the run is stopped from elsewhere (%s): it closes',
+      async (where) => {
+        const t = await asking(where)
+        t.machine.status = { ...closedStatus(), connection: OPEN, state: 'Idle', homed: true }
+        t.machine.push({})
+        await closed()
+        await t.user.keyboard('{Enter}')
+        expect(t.callsOf('run.machine.probeZ')).toEqual([])
+      },
+    )
+
+    it.each(['tool change', 'dock at a tool change'] as const)(
+      'the run waits for the next tool (%s): it closes, and the next needs a touch of its own',
+      async (where) => {
+        const t = await asking(where)
+        const next = { ...TOOL, n: 3, name: 'Drill 8' }
+        t.machine.push(t.machine.job('toolChange', { toolChange: next, line: 40 }))
+        await closed()
+        const dialog = await screen.findByRole('dialog', { name: 'Tool change 3' })
+        expect(within(dialog).getByRole('button', { name: 'Probe Z' })).toBeDisabled()
+        await t.user.keyboard('{Enter}')
+        expect(t.callsOf('run.machine.probeZ')).toEqual([])
+      },
+    )
   })
 
   it('overrides in the navigator: ±10 %, reset, rapids; a changed value is explained (M6)', async () => {
